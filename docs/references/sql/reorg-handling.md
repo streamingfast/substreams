@@ -10,7 +10,7 @@ The sink implements different re-org handling strategies depending on the mode t
 
 - **Database Changes Mode** (`db_out` modules) - Tracks individual operations in a history table
 - **Relational Mappings Mode** (from Protobuf directly) - _Documentation to come soon_
-- **Delayed block signalling** (`undo-buffer` flags) - _Documentation to come soon_
+- **Delayed block signalling** (`--wait-confirmations` flag) - _Documentation to come soon_
 
 This document currently focuses on the **Database Changes Mode** implementation.
 

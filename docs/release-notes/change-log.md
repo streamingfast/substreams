@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Sink
 
 - Changed: rename the sink flag `--undo-buffer-size` to `--wait-confirmations`, and `SinkerConfig.UndoBufferSize` to `SinkerConfig.WaitConfirmations`. It holds the most recent reversible blocks back from the sink until they are final, or until N newer blocks have arrived, in which case they are assumed final. A reorganization within N blocks is absorbed silently, a deeper one is fatal, and N blocks of latency are added near head. The help text and the sink docs now say so.
-- Deprecated: `--undo-buffer-size` still works as a hidden alias of `--wait-confirmations` and logs a warning when used. Setting both is an error. `SinkerConfig.UndoBufferSize`, `sink.FlagUndoBufferSize` and the `sink.WithBlockDataBuffer` option are deprecated as well; `UndoBufferSize` still applies when `WaitConfirmations` is unset.
+- Deprecated: `--undo-buffer-size` still works as a hidden alias of `--wait-confirmations` and logs a warning when used. Setting both is an error. `SinkerConfig.UndoBufferSize` and `sink.FlagUndoBufferSize` are deprecated as well; `UndoBufferSize` still applies when `WaitConfirmations` is unset.
 
 ### Security
 

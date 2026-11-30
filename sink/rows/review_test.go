@@ -159,3 +159,16 @@ func TestResolve_IgnoresWellKnownMessages(t *testing.T) {
 	require.Len(t, s.Tables[0].Columns, 1)
 	assert.Equal(t, "id", s.Tables[0].Columns[0].Name)
 }
+
+func TestResolve_ChildOfCycle(t *testing.T) {
+	pk := &schemapb.Column{PrimaryKey: true}
+	file := buildMessages(t,
+		&descriptorpb.DescriptorProto{Name: new("Root"), Field: []*descriptorpb.FieldDescriptorProto{messageField("a", 1, ".test.resolve.A", false), messageField("b", 2, ".test.resolve.B", false)}},
+		&descriptorpb.DescriptorProto{Name: new("A"), Options: tableOptions(&schemapb.Table{Name: "a", ChildOf: new("b on id")}), Field: []*descriptorpb.FieldDescriptorProto{stringField("id", 1, pk)}},
+		&descriptorpb.DescriptorProto{Name: new("B"), Options: tableOptions(&schemapb.Table{Name: "b", ChildOf: new("a on id")}), Field: []*descriptorpb.FieldDescriptorProto{stringField("id", 1, pk)}},
+	)
+
+	_, err := Resolve(file.Messages().ByName("Root"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "child_of cycle")
+}

@@ -528,6 +528,18 @@ func (r *resolver) validateRelations() error {
 		if parent.ID == t.ID {
 			return fmt.Errorf("table %q is child_of itself", t.Name)
 		}
+
+		// Following child_of upwards must end at a root table, a cycle would make the parent chain endless.
+		seen := map[TableID]bool{t.ID: true}
+		for up := parent; up.HasChildOf; {
+			if seen[up.ID] {
+				return fmt.Errorf("table %q has a child_of cycle through %q", t.Name, up.Name)
+			}
+			seen[up.ID] = true
+			if up = s.Table(up.ChildOf.ParentTable); up == nil {
+				break
+			}
+		}
 		if pk := &parent.Columns[parent.PK.Single]; pk.Name != t.ChildOf.ParentField && string(pk.Field.Name()) != t.ChildOf.ParentField {
 			return fmt.Errorf("table %q is child_of %q on %q but the parent's primary key is %q", t.Name, parent.Name, t.ChildOf.ParentField, pk.Name)
 		}

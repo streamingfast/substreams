@@ -19,7 +19,12 @@ import (
 // schemaProtoPath is where the SQL sink's annotations live, and the import path a proto
 // has to use for them. The file is written alongside so the override parses without a
 // protobuf toolchain: imports resolve relative to the working directory.
-const schemaProtoPath = "sf/substreams/sink/sql/schema/v1/schema.proto"
+const schemaProtoPath = "sf/substreams/sink/v1/schema.proto"
+
+// legacySchemaProtoPath is the previous location of the annotations, now an `import public` of schemaProtoPath. A proto that
+// already imports it keeps that single import: importing both paths would define the same symbols twice for a package that
+// still bundles the full legacy file.
+const legacySchemaProtoPath = "sf/substreams/sink/sql/schema/v1/schema.proto"
 
 // schemaProtoPackage is the proto package that file declares, which is what qualifies the
 // extensions: `option (schema.table)`, not the file's directory path.
@@ -113,6 +118,13 @@ func runExtractProtoE(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		fmt.Printf("Wrote %s\n", schemaTarget)
+
+		// The historical path re-exports the new one, a proto that still imports it needs both.
+		legacyTarget := filepath.Join(outputDir, legacySchemaProtoPath)
+		if err := writeFile(legacyTarget, substreams.SQLSchemaShimProto); err != nil {
+			return err
+		}
+		fmt.Printf("Wrote %s\n", legacyTarget)
 
 		fmt.Printf("\nUncomment the table options, replace a field with the commented variant that describes it, then:\n"+
 			"  substreams sink postgres setup <manifest> --proto-file-override=%s --dsn=...\n", target)
@@ -209,7 +221,7 @@ func renderProtoFile(file *descriptorpb.FileDescriptorProto, outputType string, 
 	for _, dependency := range file.Dependency {
 		out.WriteString("import \"" + dependency + "\";\n")
 	}
-	if annotate && !hasDependency(file, schemaProtoPath) {
+	if annotate && !hasDependency(file, schemaProtoPath) && !hasDependency(file, legacySchemaProtoPath) {
 		out.WriteString("import \"" + schemaProtoPath + "\";\n")
 	}
 	if len(file.Dependency) > 0 || annotate {

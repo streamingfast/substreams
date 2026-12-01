@@ -52,6 +52,12 @@ func (p *Present) reset() {
 	clear(p.hi)
 }
 
+// assign overwrites p with t, reusing the storage of p.
+func (p *Present) assign(t *Present) {
+	p.lo = t.lo
+	p.hi = append(p.hi[:0], t.hi...)
+}
+
 func (p Present) clone() Present {
 	return Present{lo: p.lo, hi: slices.Clone(p.hi)}
 }

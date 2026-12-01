@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"sync"
 
+	"buf.build/go/hyperpb"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -57,6 +58,11 @@ func (p *SchemaRowProducer) Rows(blk BlockRef, msg protoreflect.Message) Stream 
 			return
 		}
 
+		// Range is only worth it on hyperpb: it reads every field once, while dynamicpb ranges over a Go map (twice as
+		// slow as a lookup per field) and generated messages are no faster with it.
+		_, hyper := msg.Interface().(*hyperpb.Message)
+		w.useRange = hyper
+
 		w.walk(msg, p.schema.rootPlan, nil, 0, 0, yield)
 	}
 }
@@ -74,10 +80,20 @@ type walker struct {
 	counters []uint32
 	frames   []*Row
 	scratch  [][]childRef
+
+	// the message being ranged over, see onField
+	useRange bool
+	rangeFn  func(protoreflect.FieldDescriptor, protoreflect.Value) bool
+	row      *Row
+	plan     *msgPlan
+	slots    []protoreflect.Value
+	err      error
 }
 
 func (p *SchemaRowProducer) newWalker() *walker {
-	return &walker{p: p, counters: make([]uint32, len(p.schema.Tables))}
+	w := &walker{p: p, counters: make([]uint32, len(p.schema.Tables))}
+	w.rangeFn = w.onField
+	return w
 }
 
 func (w *walker) reset(blk BlockRef) {
@@ -120,7 +136,8 @@ func (w *walker) walk(msg protoreflect.Message, plan *msgPlan, parent *Row, dept
 		row.SeqBlock = w.seq
 		w.seq++
 		row.Values = row.Values[:len(table.Columns)]
-		row.Present.reset()
+		copy(row.Values, plan.template)
+		row.Present.assign(&plan.templatePresent)
 	}
 
 	for len(w.scratch) <= level {
@@ -128,41 +145,15 @@ func (w *walker) walk(msg protoreflect.Message, plan *msgPlan, parent *Row, dept
 	}
 	children := w.scratch[level][:0]
 
-	for i := range plan.fields {
-		fp := &plan.fields[i]
-
-		switch fp.kind {
-		case planColumn:
-			if row == nil {
-				continue
-			}
-
-			if fp.presence && !msg.Has(fp.field) {
-				row.Values[fp.col] = protoreflect.Value{}
-				continue
-			}
-
-			value := msg.Get(fp.field)
-			if w.p.check && fp.check != checkNone {
-				if err := w.checkValue(row, fp, value); err != nil {
-					yield(nil, err)
-					return false
-				}
-			}
-			row.Values[fp.col] = value
-			row.Present.set(fp.col)
-
-		case planChild:
-			if msg.Has(fp.field) {
-				children = append(children, childRef{msg: msg.Get(fp.field).Message(), plan: fp.child})
-			}
-
-		case planChildList:
-			list := msg.Get(fp.field).List()
-			for j := range list.Len() {
-				children = append(children, childRef{msg: list.Get(j).Message(), plan: fp.child})
-			}
-		}
+	var err error
+	if w.useRange {
+		children, err = w.readRange(msg, plan, row, children)
+	} else {
+		children, err = w.readGet(msg, plan, row, children)
+	}
+	if err != nil {
+		yield(nil, err)
+		return false
 	}
 	w.scratch[level] = children
 
@@ -181,6 +172,126 @@ func (w *walker) walk(msg protoreflect.Message, plan *msgPlan, parent *Row, dept
 			return false
 		}
 	}
+	return true
+}
+
+// readRange reads the populated fields of msg with Range: each field is read once, instead of a Has and a Get per
+// field, which costs two field lookups (and for hyperpb two decodes) per field. Columns land in the row directly,
+// children are parked in slots so they come out in descriptor order whatever the order Range uses.
+func (w *walker) readRange(msg protoreflect.Message, plan *msgPlan, row *Row, children []childRef) ([]childRef, error) {
+	if cap(w.slots) < len(plan.fields) {
+		w.slots = make([]protoreflect.Value, len(plan.fields))
+	}
+	w.row, w.plan, w.slots, w.err = row, plan, w.slots[:len(plan.fields)], nil
+	msg.Range(w.rangeFn)
+	w.row, w.plan = nil, nil
+	if w.err != nil {
+		clear(w.slots)
+		return children, w.err
+	}
+
+	for i := range plan.fields {
+		fp := &plan.fields[i]
+		slot := w.slots[i]
+		if !slot.IsValid() {
+			continue
+		}
+		w.slots[i] = protoreflect.Value{}
+
+		switch fp.kind {
+		case planChild:
+			children = append(children, childRef{msg: slot.Message(), plan: fp.child})
+
+		case planChildList:
+			list := slot.List()
+			for j := range list.Len() {
+				children = append(children, childRef{msg: list.Get(j).Message(), plan: fp.child})
+			}
+		}
+	}
+	return children, nil
+}
+
+// readGet reads the fields one by one, in descriptor order, with a Has and a Get per optional field.
+func (w *walker) readGet(msg protoreflect.Message, plan *msgPlan, row *Row, children []childRef) ([]childRef, error) {
+	for i := range plan.fields {
+		fp := &plan.fields[i]
+
+		switch fp.kind {
+		case planColumn:
+			if row == nil {
+				continue
+			}
+
+			if fp.presence || fp.list {
+				// Has is false for an unset optional and an empty list: the template already holds the answer, and
+				// asking the message for an empty list would allocate on dynamicpb.
+				if !msg.Has(fp.field) {
+					continue
+				}
+			}
+
+			value := msg.Get(fp.field)
+			if w.p.check && fp.check != checkNone {
+				if err := w.checkValue(row, fp, value); err != nil {
+					return children, err
+				}
+			}
+			row.Values[fp.col] = value
+			row.Present.set(fp.col)
+
+		case planChild:
+			if msg.Has(fp.field) {
+				children = append(children, childRef{msg: msg.Get(fp.field).Message(), plan: fp.child})
+			}
+
+		case planChildList:
+			if !msg.Has(fp.field) {
+				continue
+			}
+
+			list := msg.Get(fp.field).List()
+			for j := range list.Len() {
+				children = append(children, childRef{msg: list.Get(j).Message(), plan: fp.child})
+			}
+		}
+	}
+	return children, nil
+}
+
+// onField is the [protoreflect.Message.Range] callback, bound once per walker. It works on the walker's current
+// message state (row, plan, slots), which is only live while Range runs, not across the recursion.
+func (w *walker) onField(fd protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+	if fd.IsExtension() {
+		return true
+	}
+	index := fd.Index()
+	if index >= len(w.plan.byIndex) {
+		return true
+	}
+	pi := w.plan.byIndex[index]
+	if pi < 0 {
+		return true
+	}
+
+	fp := &w.plan.fields[pi]
+	if fp.kind != planColumn {
+		w.slots[pi] = value
+		return true
+	}
+
+	row := w.row
+	if row == nil {
+		return true
+	}
+	if w.p.check && fp.check != checkNone {
+		if err := w.checkValue(row, fp, value); err != nil {
+			w.err = err
+			return false
+		}
+	}
+	row.Values[fp.col] = value
+	row.Present.set(fp.col)
 	return true
 }
 
@@ -206,3 +317,18 @@ func (w *walker) checkValue(row *Row, fp *fieldPlan, value protoreflect.Value) e
 func (w *walker) checkError(row *Row, column *Column, value string, err error) error {
 	return &ValidationError{Block: w.blk, Table: row.Table.Name, Column: column.Name, Value: truncate(value), Reason: err.Error()}
 }
+
+// emptyList is the immutable empty list handed out for an unset repeated field. It is a zero-size type, so wrapping it
+// in a [protoreflect.Value] does not allocate.
+type emptyList struct{}
+
+var emptyListValue = protoreflect.ValueOfList(emptyList{})
+
+func (emptyList) Len() int                          { return 0 }
+func (emptyList) Get(int) protoreflect.Value        { panic("index out of range") }
+func (emptyList) Set(int, protoreflect.Value)       { panic("list is read-only") }
+func (emptyList) Append(protoreflect.Value)         { panic("list is read-only") }
+func (emptyList) AppendMutable() protoreflect.Value { panic("list is read-only") }
+func (emptyList) Truncate(int)                      { panic("list is read-only") }
+func (emptyList) NewElement() protoreflect.Value    { panic("list is read-only") }
+func (emptyList) IsValid() bool                     { return false }

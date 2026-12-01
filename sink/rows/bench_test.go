@@ -125,13 +125,13 @@ func parsed(b *testing.B, in *relations.Output) map[string]protoreflect.Message 
 		b.Fatal(err)
 	}
 
-	return map[string]protoreflect.Message{"dynamicpb": dynamic, "hyperpb": hyper.ProtoReflect()}
+	return map[string]protoreflect.Message{"generated": in.ProtoReflect(), "dynamicpb": dynamic, "hyperpb": hyper.ProtoReflect()}
 }
 
 func BenchmarkWalk(b *testing.B) {
 	for _, input := range benchInputs {
 		messages := parsed(b, input.out)
-		for _, impl := range []string{"dynamicpb", "hyperpb"} {
+		for _, impl := range []string{"generated", "dynamicpb", "hyperpb"} {
 			for _, check := range []bool{false, true} {
 				name := fmt.Sprintf("%s/%s/check=%t", input.name, impl, check)
 				b.Run(name, func(b *testing.B) {

@@ -15,6 +15,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// defaultPackOutputFile is the default value of `pack --output-file`, also used by `build`.
+const defaultPackOutputFile = "{manifestDir}/{spkgDefaultName}"
+
 var packCmd = &cobra.Command{
 	Use:   "pack [<manifest>]",
 	Short: "Build an .spkg out of a .yaml manifest",
@@ -31,7 +34,7 @@ var packCmd = &cobra.Command{
 
 func init() {
 	rootCmd.AddCommand(packCmd)
-	packCmd.Flags().StringP("output-file", "o", "{manifestDir}/{spkgDefaultName}", cli.FlagDescription(`
+	packCmd.Flags().StringP("output-file", "o", defaultPackOutputFile, cli.FlagDescription(`
 		Specifies output file where the generated "spkg" file will be written. You can use template directives when
 		specifying the value of the flag. You can use "{manifestDir}" which resolves to manifest's
 		directory. You can use "{spkgDefaultName}" which is the pre-computed default name in the form
@@ -48,7 +51,8 @@ func runPack(cmd *cobra.Command, args []string) error {
 		manifestPath = args[0]
 	}
 
-	// Check if called from build command
+	// Kept for scripts that still invoke `substreams pack` from a custom build command; `substreams build`
+	// itself packs in-process through packManifest.
 	calledFromBuild := os.Getenv("__SUBSTREAMS_INTERNAL_BUILD_INVOCATION__") == "true"
 
 	if !calledFromBuild {
@@ -60,6 +64,19 @@ func runPack(cmd *cobra.Command, args []string) error {
 			fmt.Printf("🔧 Creating package from substreams.yaml\n")
 		}
 	}
+
+	originalOutputFile, _ := sflags.GetString(cmd, "output-file")
+	workingDirectory, _ := os.Getwd()
+
+	return packManifest(manifestPath, originalOutputFile, workingDirectory, calledFromBuild)
+}
+
+// packManifest reads the manifest at manifestPath and writes the resulting .spkg to outputFile (which may use
+// the template directives of the `--output-file` flag). It is the single code path behind both `substreams pack`
+// and the pack step of `substreams build`, so the latter never depends on another `substreams` binary found
+// on PATH. The written path is displayed relative to displayDir. When calledFromBuild is set, the output is
+// the terse form used inside the build log.
+func packManifest(manifestPath, originalOutputFile, displayDir string, calledFromBuild bool) error {
 
 	manifestReader, err := manifest.NewReader(manifestPath)
 	if err != nil {
@@ -79,8 +96,6 @@ func runPack(cmd *cobra.Command, args []string) error {
 	if err := manifest.ValidateProtoOutputTypes(pkgBundle.Package); err != nil {
 		return fmt.Errorf("validation failed: %w", err)
 	}
-
-	originalOutputFile, _ := sflags.GetString(cmd, "output-file")
 
 	var manifestDir string
 	if manifestPath == "-" {
@@ -135,11 +150,9 @@ func runPack(cmd *cobra.Command, args []string) error {
 	}
 
 	finalOutputFile := resolvedOutputFile
-	workingDirectory, err := os.Getwd()
-	if err == nil {
-		finalOutputFile, err = filepath.Rel(workingDirectory, resolvedOutputFile)
-		if err != nil {
-			finalOutputFile = resolvedOutputFile
+	if displayDir != "" {
+		if rel, err := filepath.Rel(displayDir, resolvedOutputFile); err == nil {
+			finalOutputFile = rel
 		}
 	}
 

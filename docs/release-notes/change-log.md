@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### CLI
 
+- Fix `substreams build` packing with whichever `substreams` binary is first on `PATH` instead of the one running: the pack step now runs in-process, the same code as `substreams pack`. With two installs, an older one on `PATH` made `build` fail on newer manifest features such as an org-scoped `package.name`. The `substreams gui` build view also re-runs the current executable now, not `substreams` from `PATH`.
 - Allow an organization-scoped `package.name` (`<org>/<name>`, e.g. `sf/uniswap-v4`) in `substreams.yaml`, validated with the same rules as `<org>/<name>@<version>` references: `<org>` is 2 to 39 lowercase letters, digits and single hyphens, `<name>` matches `^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`. Where the package name becomes a file or directory name (`substreams tools unpack`, codegen), `/` becomes `-`; the default `substreams pack` output also turns `_` into `-` as before, so `sf/uniswap-v4` at `v0.2.0` packs to `sf-uniswap-v4-v0.2.0.spkg`.
 
 ### Server

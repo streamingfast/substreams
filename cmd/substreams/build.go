@@ -384,8 +384,9 @@ func newSPKGPacker(manifInfo *manifestInfo) (*SPKGPacker, error) {
 }
 
 func (s *SPKGPacker) Build(ctx context.Context) error {
-	defaultCmd := []string{"substreams", "pack", s.manifInfo.Path}
-	err := runCommandInDir(ctx, filepath.Dir(s.manifInfo.Path), defaultCmd)
+	// Pack in-process rather than shelling out to `substreams` on PATH, which may be another (older) version.
+	// Display paths relative to the manifest directory, like the former subprocess (run there) did.
+	err := packManifest(s.manifInfo.Path, defaultPackOutputFile, filepath.Dir(s.manifInfo.Path), true)
 	if err != nil {
 		return fmt.Errorf("error running pack: %w", err)
 	}

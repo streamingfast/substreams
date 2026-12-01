@@ -64,9 +64,10 @@ Walk/large/hyperpb/check=true-16                 11.743m ± 22%    8.147m ± 1% 
 geomean                                           1.018m          865.7µ       -15.00%
 
 
-allocs/op (check=true, benchstat shows no change besides these): wide/dynamicpb 14000 -> 0 (219 KiB/op -> 0),
-every other fixture unchanged: wide/hyperpb 1488, full/hyperpb 7980, mixed/hyperpb 1000, large/hyperpb 88980, tree 0,
-generated 0-ish for all but `full`/`mixed`/`large` (boxing inside the library).
+allocs/op (check=true, benchstat shows no change besides these): wide/dynamicpb 14000 -> 0 (219 KiB/op -> 0). Unchanged:
+hyperpb wide 1488, full 7980, mixed 1000, large 88980; dynamicpb and tree 0. Generated messages (new variant, no "before"
+run, the walk change does not touch them): wide 1001, tree 101, full 15001, mixed 3201, large 150001 per op, all from the
+generated `Get` boxing lists and messages.
 ```
 
 Summary: hyperpb is 10-47% faster on wide, full, mixed and large, and flat on tree (+3% with check, 33% faster without, within the noise of that fixture) (wide 0.78 -> 0.42 ms, large with check 11.7 -> 8.1 ms). dynamicpb loses its

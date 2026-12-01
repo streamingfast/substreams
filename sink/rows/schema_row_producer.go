@@ -60,11 +60,16 @@ func (p *SchemaRowProducer) Rows(blk BlockRef, msg protoreflect.Message) Stream 
 
 		// Range is only worth it on hyperpb: it reads every field once, while dynamicpb ranges over a Go map (twice as
 		// slow as a lookup per field) and generated messages are no faster with it.
-		_, hyper := msg.Interface().(*hyperpb.Message)
-		w.useRange = hyper
+		w.useRange = isHyperpbMessage(msg)
 
 		w.walk(msg, p.schema.rootPlan, nil, 0, 0, yield)
 	}
+}
+
+// isHyperpbMessage tells whether msg is a hyperpb message, the one implementation read with Range.
+func isHyperpbMessage(msg protoreflect.Message) bool {
+	_, ok := msg.Interface().(*hyperpb.Message)
+	return ok
 }
 
 type childRef struct {

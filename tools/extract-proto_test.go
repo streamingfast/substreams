@@ -123,3 +123,22 @@ func mustReadSchemaProto(t *testing.T) string {
 
 	return string(content)
 }
+
+// A proto that already imports the historical annotations path keeps that one import, adding the new path too would define
+// the same symbols twice when the package still bundles the full legacy file.
+func TestRenderProtoFile_KeepsLegacySchemaImport(t *testing.T) {
+	file := &descriptorpb.FileDescriptorProto{
+		Name:       new("event.proto"),
+		Package:    new("test"),
+		Syntax:     new("proto3"),
+		Dependency: []string{legacySchemaProtoPath},
+		MessageType: []*descriptorpb.DescriptorProto{{
+			Name:  new("Event"),
+			Field: []*descriptorpb.FieldDescriptorProto{{Name: new("id"), Number: new(int32(1)), Type: descriptorpb.FieldDescriptorProto_TYPE_STRING.Enum(), Label: descriptorpb.FieldDescriptorProto_LABEL_OPTIONAL.Enum()}},
+		}},
+	}
+
+	rendered := renderProtoFile(file, "test.Event", true)
+	require.Contains(t, rendered, `import "`+legacySchemaProtoPath+`"`)
+	require.NotContains(t, rendered, `import "`+schemaProtoPath+`"`)
+}

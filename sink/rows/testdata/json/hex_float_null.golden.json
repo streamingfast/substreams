@@ -1,0 +1,67 @@
+{
+  "id": "18446744073709551615",
+  "double_field": null,
+  "float_field": null,
+  "int32_field": -5,
+  "int64_field": "-9007199254740993",
+  "uint32_field": 4294967295,
+  "uint64_field": "9007199254740991",
+  "sint32_field": -2147483648,
+  "sint64_field": "9007199254740992",
+  "fixed32_field": 7,
+  "fixed64_field": "8",
+  "sfixed32_field": -9,
+  "sfixed64_field": "-10",
+  "bool_field": true,
+  "string_field": "héllo \"q\" <a&b>\n ",
+  "bytes_field": "deadbeef00",
+  "optional_string_set": "set",
+  "optional_string_not_set": null,
+  "optional_int32_field_set": 0,
+  "optional_int32_field_not_set": null,
+  "timestamp_field": "2023-11-14T22:13:20.123Z",
+  "repeated_int32_field": [
+    1,
+    -2
+  ],
+  "repeated_int64_field": [
+    "1",
+    "1152921504606846976"
+  ],
+  "repeated_uint32_field": [],
+  "repeated_uint64_field": [
+    "0",
+    "9223372036854775808"
+  ],
+  "repeated_sint32_field": [],
+  "repeated_sint64_field": [],
+  "repeated_fixed32_field": [],
+  "repeated_fixed64_field": [],
+  "repeated_sfixed32_field": [],
+  "repeated_sfixed64_field": [],
+  "repeated_double_field": [
+    0.5,
+    null
+  ],
+  "repeated_float_field": [
+    0.1,
+    3
+  ],
+  "repeated_bool_field": [
+    true,
+    false
+  ],
+  "repeated_string_field": [
+    "a",
+    ""
+  ],
+  "str_2_int128": "-123",
+  "str_2_uint128": "0",
+  "str_2_int256": "0",
+  "str_2_uint256": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+  "str_2_decimal128": "-12.34",
+  "str_2_decimal256": "0.5",
+  "optional_str_2_uint256": "7",
+  "level1": null,
+  "list_of_level1": []
+}

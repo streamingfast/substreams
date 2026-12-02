@@ -43,7 +43,7 @@ func appendCanonicalDecimal(dst []byte, s string, bits uint16, scale int32, mode
 	}
 
 	padding := 0
-	if mode == DecimalPadScale {
+	if mode == DecimalModePadScale {
 		if padding = int(scale) - len(fraction); padding < 0 {
 			padding = 0
 		}

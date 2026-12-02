@@ -1,0 +1,29 @@
+name: "SDLC Checks"
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+# Dependency review and secret scanning run in a single job on purpose: each
+# takes well under a minute and GitHub bills every job of a private repo
+# rounded up to the minute, so one job halves the billed time per PR push.
+jobs:
+  sdlc-checks:
+    runs-on: ubuntu-latest
+    # Skipped on dependabot PRs: dependency review needs the dependency review API,
+    # and dependabot runs get a read-only GITHUB_TOKEN and no access to repo secrets
+    # (SECRETS_ALERTS would be empty). A skipped job still satisfies the required
+    # status check, so those PRs stay mergeable. Dependabot's own security alerts
+    # remain the safety net there.
+    if: ${{ github.actor != 'dependabot[bot]' }}
+    steps:
+      # Dependency review in `true` mode fails on high and critical advisories,
+      # except in dependency files under a path prefix listed in the repo's
+      # optional .github/dependency-review-exclude-paths.
+      - name: "SDLC Checks"
+        uses: streamingfast/actions/sdlc-checks@v1
+        with:
+          dependency-review: true
+          secret-scanning: true
+          secrets-alerts-token: ${{ secrets.SECRETS_ALERTS }}

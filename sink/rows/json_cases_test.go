@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"errors"
 	"math"
 	"sync"
 	"testing"
@@ -425,4 +426,68 @@ func appendOne(t *testing.T, c RowEncoder, r *Row) string {
 	out, err := c.AppendRow(nil, r)
 	require.NoError(t, err)
 	return string(out)
+}
+
+func TestJSON_ErrorLeavesDstUntouched(t *testing.T) {
+	typ := LogicalType{Kind: KindBigint, Bits: 128}
+	row := oneColumn(typ, protoreflect.ValueOfString("-1"))
+
+	for _, codec := range []RowEncoder{compile(t, JSONOptions{})} {
+		out, err := codec.AppendRow([]byte("keep"), row)
+		require.ErrorIs(t, err, ErrInvalidValue)
+		assert.Equal(t, "keep", string(out))
+	}
+}
+
+func TestJSON_ValidationErrorNamesTheColumn(t *testing.T) {
+	row := oneColumn(LogicalType{Kind: KindDecimal, Bits: 128, Scale: 2}, protoreflect.ValueOfString("1.234"))
+	row.Block = &BlockRef{Number: 42}
+
+	_, err := compile(t, JSONOptions{}).AppendRow(nil, row)
+	validation, ok := errors.AsType[*ValidationError](err)
+	require.True(t, ok)
+	assert.Equal(t, "t", validation.Table)
+	assert.Equal(t, "c", validation.Column)
+	assert.Equal(t, "1.234", validation.Value)
+	assert.EqualValues(t, 42, validation.Block.Number)
+}
+
+func TestJSON_KeyAndAbsent(t *testing.T) {
+	p := newRelationsProducer(t)
+	codecs := map[string]RowEncoder{
+		"json":      compile(t, JSONOptions{OmitAbsent: true}),
+		"protojson": compileProto(t, ProtoJSONOptions{}),
+	}
+	msg := typesOutput(&relations.TypesTest{Id: 9}).ProtoReflect()
+
+	for name, codec := range codecs {
+		t.Run(name, func(t *testing.T) {
+			for row, err := range p.Rows(testBlock, msg) {
+				require.NoError(t, err)
+
+				var buf bytes.Buffer
+				require.NoError(t, codec.WriteKey(jsontext.NewEncoder(&buf), row))
+				assert.JSONEq(t, `{"id":"9"}`, buf.String())
+
+				// A table without a primary key writes an empty key object.
+				noKey := *row
+				noKey.Table = &Table{Name: "nokey", Columns: row.Table.Columns}
+				out, err := codec.AppendRow(nil, &noKey)
+				require.NoError(t, err)
+				assert.True(t, jsontext.Value(out).IsValid(), string(out))
+				break
+			}
+		})
+	}
+}
+
+func TestJSON_ListElementError(t *testing.T) {
+	// A list of bigint with a bad element fails the row and names the element.
+	enc := compile(t, JSONOptions{})
+	list := (&relations.TypesTest{RepeatedStringField: []string{"1", "-2"}}).ProtoReflect().Get(
+		(&relations.TypesTest{}).ProtoReflect().Descriptor().Fields().ByName("repeated_string_field"))
+
+	row := oneColumn(LogicalType{Kind: KindList, Elem: KindBigint, Bits: 128}, list)
+	_, err := enc.AppendRow(nil, row)
+	require.ErrorIs(t, err, ErrInvalidValue)
 }

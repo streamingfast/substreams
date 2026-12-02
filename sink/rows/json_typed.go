@@ -101,8 +101,7 @@ func (c *JSONCodec) appendColumn(dst []byte, first bool, r *Row, column *Column,
 
 	dst, err := c.appendValue(dst, r, column, column.Type, r.Values[column.ID])
 	if err != nil {
-		var validation *ValidationError
-		if errors.As(err, &validation) {
+		if _, ok := errors.AsType[*ValidationError](err); ok {
 			return dst, false, err
 		}
 		return dst, false, columnError(r, column, err)

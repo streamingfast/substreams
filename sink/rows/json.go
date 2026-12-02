@@ -55,8 +55,17 @@ type scratch struct{ buf []byte }
 
 var scratchPool = sync.Pool{New: func() any { return &scratch{buf: make([]byte, 0, 256)} }}
 
-func getScratch() *scratch  { return scratchPool.Get().(*scratch) }
-func putScratch(s *scratch) { s.buf = s.buf[:0]; scratchPool.Put(s) }
+func getScratch() *scratch { return scratchPool.Get().(*scratch) }
+func putScratch(s *scratch) {
+	// A pathological row (a huge bytes column) must not pin its buffer in the pool.
+	if cap(s.buf) > maxPooledScratch {
+		return
+	}
+	s.buf = s.buf[:0]
+	scratchPool.Put(s)
+}
+
+const maxPooledScratch = 64 << 10
 
 // writeObject builds the object with build into a pooled scratch and hands it to enc as one value, which validates it and
 // formats it as enc is configured (compact, or indented in a Multiline encoder).
@@ -106,7 +115,8 @@ func checkError(r *Row, c *Column, value string, err error) error {
 }
 
 // nameCache holds, per table, the `"name":` member prefix of every column, quoted once. A table is identified by its
-// pointer, which is stable for the life of a schema.
+// pointer, which is stable for the life of a schema: entries are never evicted, so build a codec per schema lifetime and do not
+// encode rows of short-lived hand-made tables through a long-lived codec.
 type nameCache struct {
 	byTable sync.Map // *Table -> [][]byte
 	name    func(*Column) string

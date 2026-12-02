@@ -1,3 +1,4 @@
+mod delete_key;
 mod generated;
 use prost::encoding::float;
 use prost::Message;

@@ -148,6 +148,7 @@ func (i *instance) registerStateImports(linker *wasmtime.Linker) error {
 	functions["append"] = i.append
 	functions["delete_prefix"] = i.deletePrefix
 	functions["delete_key"] = i.deleteKey
+	functions["delete_keys"] = i.deleteKeys
 	functions["set_sum_int64"] = i.setSumInt64
 	functions["set_sum_float64"] = i.setSumFloat64
 	functions["set_sum_bigint"] = i.setSumBigInt

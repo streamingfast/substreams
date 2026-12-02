@@ -74,6 +74,23 @@ modules:
       output:
           type: proto:sf.substreams.v1.test.Boolean
 
+    - name: test_store_delete_key
+      kind: store
+      initialBlock: 1
+      updatePolicy: set
+      valueType: int64
+      inputs:
+          - source: sf.substreams.v1.test.Block
+
+    - name: assert_test_store_delete_key
+      kind: map
+      initialBlock: 1
+      inputs:
+          - source: sf.substreams.v1.test.Block
+          - store: test_store_delete_key
+      output:
+          type: proto:sf.substreams.v1.test.Boolean
+
     # -------------------- INT64 TESTS -------------------- #
     - name: setup_test_store_add_i64
       kind: store

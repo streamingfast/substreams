@@ -511,6 +511,22 @@ func TestStoreDeletePrefix(t *testing.T) {
 	require.NoError(t, run.Run(t, "test_store_delete_prefix"))
 }
 
+func TestStoreDeleteKey(t *testing.T) {
+	// Blocks before 30 go through tier2 partials squashed into the full store,
+	// the rest are processed live.
+	run := newTestRun(t, 30, 40, 42, 0, "assert_test_store_delete_key", "./testdata/simple_substreams/substreams-test-v0.1.0.spkg")
+	run.BlockProcessedCallback = func(ctx *execContext) {
+		if ctx.block.Number == 40 {
+			s, storeFound := ctx.stores.Get("test_store_delete_key")
+			require.True(t, storeFound)
+			// key:40, key:1..40:child, batch:40:a, batch:40:b, revive, once
+			require.Equal(t, uint64(45), s.Length())
+		}
+	}
+
+	require.NoError(t, run.Run(t, "assert_test_store_delete_key"))
+}
+
 func TestAllAssertions(t *testing.T) {
 	// Relies on `assert_all_test` having modInit == 1, so
 	run := newTestRun(t, 1, 31, 31, 0, "assert_all_test", "./testdata/simple_substreams/substreams-test-v0.1.0.spkg")

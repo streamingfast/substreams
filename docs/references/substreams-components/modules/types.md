@@ -68,7 +68,7 @@ The `updatePolicy` also defines the merging strategy for identical keys found in
 | `append`            | `string`, `bytes`                        | Both keys are concatenated in order. Appended values are limited to 8Kb.  Aggregation pattern examples are available in the [`lib.rs`](https://github.com/streamingfast/substreams-uniswap-v3/blob/develop/src/lib.rs#L760) file |
 
 {% hint style="success" %}
-**Tip**: All update policies provide the `delete_prefix` and `delete_key` methods.
+**Tip**: All update policies provide the `delete_prefix`, `delete_key` and `delete_keys` methods. `delete_key` and `delete_keys` delete exact keys with a lookup each, while `delete_prefix` deletes every key starting with the prefix and can be costly on large stores.
 {% endhint %}
 
 The merge strategy is **applied during parallel processing**.

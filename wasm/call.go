@@ -207,6 +207,21 @@ func (c *Call) DoDeleteKey(ord uint64, key string) {
 	// Counted as a write: the delete-prefix counter is for prefix deletes, which can be costly on large stores.
 	c.stats.RecordModuleWasmStoreWrite(c.ModuleName, c.outputStore.SizeBytes(), time.Since(now))
 }
+
+// DoDeleteKeys deletes every key of a `delete_keys` payload (see
+// [DecodeDeleteKeys]) at ord, in payload order. A malformed payload fails the
+// module before any key is deleted.
+func (c *Call) DoDeleteKeys(ord uint64, payload []byte) {
+	now := time.Now()
+	keys, err := DecodeDeleteKeys(payload)
+	if err != nil {
+		c.PanicDeterministicError("delete_keys: invalid payload: %w", err)
+	}
+	for _, key := range keys {
+		c.outputStore.DeleteKey(ord, key)
+	}
+	c.stats.RecordModuleWasmStoreWrite(c.ModuleName, c.outputStore.SizeBytes(), time.Since(now))
+}
 func (c *Call) DoAddBigInt(ord uint64, key string, value string) {
 	now := time.Now()
 	c.validateWithValueType("add_bigint", pbsubstreams.Module_KindStore_UPDATE_POLICY_ADD, "bigint", key)

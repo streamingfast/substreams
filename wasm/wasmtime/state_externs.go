@@ -34,6 +34,11 @@ func (i *instance) deleteKey(ord int64, keyPtr, keyLength int32) {
 	i.CurrentCall.DoDeleteKey(uint64(ord), key)
 }
 
+func (i *instance) deleteKeys(ord int64, keysPtr, keysLength int32) {
+	payload := i.Heap.ReadBytes(keysPtr, keysLength)
+	i.CurrentCall.DoDeleteKeys(uint64(ord), payload)
+}
+
 func (i *instance) setSumInt64(ord int64, keyPtr, keyLength int32, valPtr, valLength int32) {
 	key := i.Heap.ReadString(keyPtr, keyLength)
 	value := i.Heap.ReadString(valPtr, valLength)

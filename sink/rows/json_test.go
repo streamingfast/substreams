@@ -74,8 +74,8 @@ func fullTypesTest() *relations.TypesTest {
 		BoolField:             true,
 		StringField:           "héllo \"q\" <a&b>\n ",
 		BytesField:            []byte{0xde, 0xad, 0xbe, 0xef, 0x00},
-		OptionalStringSet:     ptr("set"),
-		OptionalInt32FieldSet: ptr(int32(0)),
+		OptionalStringSet:     new("set"),
+		OptionalInt32FieldSet: new(int32(0)),
 		TimestampField:        timestamppb.New(time.Unix(1700000000, 123000000)),
 		RepeatedInt32Field:    []int32{1, -2},
 		RepeatedInt64Field:    []int64{1, 1 << 60},
@@ -90,7 +90,7 @@ func fullTypesTest() *relations.TypesTest {
 		Str_2Uint256:          maxUint256,
 		Str_2Decimal128:       "-0012.3400",
 		Str_2Decimal256:       "0.5000",
-		OptionalStr_2Uint256:  ptr("007"),
+		OptionalStr_2Uint256:  new("007"),
 	}
 }
 

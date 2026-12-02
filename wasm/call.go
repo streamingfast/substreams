@@ -198,11 +198,13 @@ func (c *Call) DoAppend(ord uint64, key string, value []byte) {
 }
 func (c *Call) DoDeletePrefix(ord uint64, prefix string) {
 	now := time.Now()
+	c.validateOutputStore("delete_prefix")
 	c.outputStore.DeletePrefix(ord, prefix)
 	c.stats.RecordModuleWasmStoreDeletePrefix(c.ModuleName, c.outputStore.SizeBytes(), time.Since(now))
 }
 func (c *Call) DoDeleteKey(ord uint64, key string) {
 	now := time.Now()
+	c.validateOutputStore("delete_key")
 	c.outputStore.DeleteKey(ord, key)
 	// Counted as a write: the delete-prefix counter is for prefix deletes, which can be costly on large stores.
 	c.stats.RecordModuleWasmStoreWrite(c.ModuleName, c.outputStore.SizeBytes(), time.Since(now))
@@ -213,6 +215,7 @@ func (c *Call) DoDeleteKey(ord uint64, key string) {
 // module before any key is deleted.
 func (c *Call) DoDeleteKeys(ord uint64, payload []byte) {
 	now := time.Now()
+	c.validateOutputStore("delete_keys")
 	keys, err := DecodeDeleteKeys(payload)
 	if err != nil {
 		c.PanicDeterministicError("delete_keys: invalid payload: %w", err)
@@ -559,6 +562,15 @@ func (c *Call) validateFoundationStoreRequest(request foundationalStoreRequest, 
 	}
 	if len(request.GetBlockHash()) != 0 {
 		c.PanicDeterministicError("%s: block_hash cannot be modified, must be empty, got %d bytes", operation, len(request.GetBlockHash()))
+	}
+}
+
+// validateOutputStore fails the module when it has no output store to write
+// to, which happens when a non-store module calls a state function that, unlike
+// the others, checks no update policy.
+func (c *Call) validateOutputStore(stateFunc string) {
+	if c.outputStore == nil {
+		c.PanicDeterministicError("%q failed: only store modules can call it", stateFunc)
 	}
 }
 

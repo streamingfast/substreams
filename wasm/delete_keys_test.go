@@ -5,6 +5,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	pbsubstreams "github.com/streamingfast/substreams/pb/sf/substreams/v1"
 )
 
 func TestDecodeDeleteKeys(t *testing.T) {
@@ -45,4 +47,62 @@ func TestDecodeDeleteKeys_CopiesKeys(t *testing.T) {
 
 	payload[4] = 'z'
 	assert.Equal(t, []string{"abc"}, keys)
+}
+
+func TestCall_DoDeleteKeys(t *testing.T) {
+	newCall := func(t *testing.T) *Call {
+		c := newTestCall(pbsubstreams.Module_KindStore_UPDATE_POLICY_SET, "string")
+		c.DoSet(0, "a", []byte("1"))
+		c.DoSet(0, "b", []byte("2"))
+		c.DoSet(0, "c", []byte("3"))
+		require.NoError(t, c.outputStore.Flush())
+		return c
+	}
+
+	t.Run("deletes every key", func(t *testing.T) {
+		c := newCall(t)
+		c.DoDeleteKeys(1, EncodeDeleteKeys("a", "c", "absent"))
+		require.NoError(t, c.outputStore.Flush())
+
+		assert.Equal(t, uint64(1), c.outputStore.Length())
+		_, found := c.outputStore.GetLast("b")
+		assert.True(t, found)
+	})
+
+	t.Run("malformed payload deletes nothing", func(t *testing.T) {
+		c := newCall(t)
+		payload := append(EncodeDeleteKeys("a"), 9, 0, 0, 0, 'b')
+
+		err := recoverError(func() { c.DoDeleteKeys(1, payload) })
+		require.ErrorIs(t, err, ErrWasmDeterministicExec)
+		assert.ErrorContains(t, err, "delete_keys: invalid payload: truncated key at offset 9")
+
+		require.NoError(t, c.outputStore.Flush())
+		assert.Equal(t, uint64(3), c.outputStore.Length())
+	})
+
+	t.Run("non-store module fails deterministically", func(t *testing.T) {
+		c := newCall(t)
+		c.outputStore = nil
+
+		for name, f := range map[string]func(){
+			"delete_keys":   func() { c.DoDeleteKeys(1, EncodeDeleteKeys("a")) },
+			"delete_key":    func() { c.DoDeleteKey(1, "a") },
+			"delete_prefix": func() { c.DoDeletePrefix(1, "a") },
+		} {
+			err := recoverError(f)
+			require.ErrorIs(t, err, ErrWasmDeterministicExec, name)
+			assert.ErrorContains(t, err, `"`+name+`" failed: only store modules can call it`)
+		}
+	})
+}
+
+func recoverError(f func()) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err, _ = r.(error)
+		}
+	}()
+	f()
+	return nil
 }

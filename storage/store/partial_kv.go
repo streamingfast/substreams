@@ -8,8 +8,10 @@ import (
 	"math/big"
 
 	"github.com/shopspring/decimal"
+	pbssinternal "github.com/streamingfast/substreams/pb/sf/substreams/intern/v2"
 	pbsubstreams "github.com/streamingfast/substreams/pb/sf/substreams/v1"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 )
 
 var _ Store = (*PartialKV)(nil)
@@ -21,9 +23,9 @@ type PartialKV struct {
 	DeletedPrefixes []string
 	DeletedKeys     []string
 
-	loadedFrom string
-	seen       map[string]bool
-	seenKeys   map[string]bool
+	loadedFrom   string
+	seenPrefixes map[string]bool
+	seenKeys     map[string]bool
 }
 
 func (p *PartialKV) Roll(lastBlock uint64) {
@@ -38,7 +40,7 @@ func (p *PartialKV) Roll(lastBlock uint64) {
 	// store, along with any key the previous segment set after deleting it.
 	p.DeletedPrefixes = nil
 	p.DeletedKeys = nil
-	clear(p.seen)
+	clear(p.seenPrefixes)
 	clear(p.seenKeys)
 }
 
@@ -89,16 +91,45 @@ func (p *PartialKV) Save(endBoundaryBlock uint64) (*FileInfo, *fileWriter, error
 
 func (p *PartialKV) DeletePrefix(ord uint64, prefix string) {
 	p.baseStore.DeletePrefix(ord, prefix)
-
-	if !p.seen[prefix] {
-		p.DeletedPrefixes = append(p.DeletedPrefixes, prefix)
-		p.seen[prefix] = true
-	}
+	p.recordDeletedPrefix(prefix)
 }
 
 func (p *PartialKV) DeleteKey(ord uint64, key string) {
 	p.baseStore.DeleteKey(ord, key)
+	p.recordDeletedKey(key)
+}
 
+// ApplyOps applies operations cached from an earlier run of the module,
+// recording their deletes as DeletePrefix and DeleteKey do: tier2 rebuilds a
+// partial from cached operations when it is missing, and the squash must
+// replay those deletes too.
+func (p *PartialKV) ApplyOps(in []byte) error {
+	ops := &pbssinternal.Operations{}
+	if err := proto.Unmarshal(in, ops); err != nil {
+		return err
+	}
+
+	for _, op := range ops.Operations {
+		switch op.Type {
+		case pbssinternal.Operation_DELETE_PREFIX:
+			p.recordDeletedPrefix(op.Key)
+		case pbssinternal.Operation_DELETE_KEY:
+			p.recordDeletedKey(op.Key)
+		}
+	}
+
+	p.kvOps = ops
+	return p.Flush()
+}
+
+func (p *PartialKV) recordDeletedPrefix(prefix string) {
+	if !p.seenPrefixes[prefix] {
+		p.DeletedPrefixes = append(p.DeletedPrefixes, prefix)
+		p.seenPrefixes[prefix] = true
+	}
+}
+
+func (p *PartialKV) recordDeletedKey(key string) {
 	if !p.seenKeys[key] {
 		p.DeletedKeys = append(p.DeletedKeys, key)
 		p.seenKeys[key] = true

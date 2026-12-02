@@ -6,6 +6,7 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -371,6 +372,42 @@ func (b *mmapKVImpl) BatchSet(kv map[string][]byte) error {
 		}
 	}
 	return nil
+}
+
+// BatchDelete removes the given keys in one transaction per mmapBatchSize keys,
+// returning the value length of each key it removed.
+func (b *mmapKVImpl) BatchDelete(keys []string) (map[string]int, error) {
+	b.snapMu.RLock()
+	defer b.snapMu.RUnlock()
+	if metrics.StoreMmapOperationsTotal != nil {
+		metrics.StoreMmapOperationsTotal.Inc("batch_delete", b.storeName)
+	}
+
+	deleted := make(map[string]int, len(keys))
+	for chunk := range slices.Chunk(keys, mmapBatchSize) {
+		err := b.db.Update(func(tx *bbolt.Tx) error {
+			bucket := tx.Bucket(defaultBucket)
+			if bucket == nil {
+				return nil
+			}
+			for _, k := range chunk {
+				val := bucket.Get([]byte(k))
+				if val == nil {
+					continue
+				}
+				deleted[k] = len(val)
+				b.keyCount.Add(-1)
+				if err := bucket.Delete([]byte(k)); err != nil {
+					return fmt.Errorf("deleting key %q: %w", k, err)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("mmap BatchDelete failed for store %q with %d keys: %w", b.storeName, len(keys), err)
+		}
+	}
+	return deleted, nil
 }
 
 // Clear wipes all data from the store without closing the database.

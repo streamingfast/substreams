@@ -229,3 +229,24 @@ func TestPartialKV_Roll_ResetsDeleted(t *testing.T) {
 	assert.Equal(t, []string{"a:1"}, p.DeletedKeys)
 	assert.Equal(t, []string{"b:"}, p.DeletedPrefixes)
 }
+
+func TestPartialKV_ApplyOps_RecordsDeletes(t *testing.T) {
+	cfg, _ := newLocalTestConfig(t)
+
+	executed := cfg.NewPartialKV(0, zap.NewNop())
+	executed.Set(1, "a:1", "v")
+	executed.Set(1, "b:1", "v")
+	executed.DeleteKey(2, "a:1")
+	executed.DeleteKey(3, "a:1")
+	executed.DeletePrefix(4, "c:")
+	ops := executed.ReadOps()
+
+	replayed := cfg.NewPartialKV(0, zap.NewNop())
+	require.NoError(t, replayed.ApplyOps(ops))
+
+	assert.Equal(t, []string{"a:1"}, replayed.DeletedKeys)
+	assert.Equal(t, []string{"c:"}, replayed.DeletedPrefixes)
+	got, err := saveToMap(replayed.kvImpl.Save())
+	require.NoError(t, err)
+	assert.Equal(t, map[string][]byte{"b:1": []byte("v")}, got)
+}

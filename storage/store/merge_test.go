@@ -1,6 +1,7 @@
 package store
 
 import (
+	"path/filepath"
 	"testing"
 
 	"go.uber.org/zap"
@@ -561,23 +562,88 @@ func TestStore_Merge_DeletedKeys(t *testing.T) {
 				"d": []byte("15"),
 			},
 		},
+		{
+			name:        "set_sum: a key deleted then summed in the segment restarts from the segment's sum",
+			policy:      pbsubstreams.Module_KindStore_UPDATE_POLICY_SET_SUM,
+			valueType:   manifest.OutputValueTypeInt64,
+			prev:        map[string][]byte{"c": []byte("sum:10"), "d": []byte("sum:10")},
+			partial:     map[string][]byte{"c": []byte("sum:5"), "d": []byte("sum:5")},
+			deletedKeys: []string{"c"},
+			expectedKV:  map[string][]byte{"c": []byte("sum:5"), "d": []byte("sum:15")},
+		},
+		{
+			name:        "min: a key deleted then set in the segment keeps the segment's min",
+			policy:      pbsubstreams.Module_KindStore_UPDATE_POLICY_MIN,
+			valueType:   manifest.OutputValueTypeInt64,
+			prev:        map[string][]byte{"c": []byte("1"), "d": []byte("1")},
+			partial:     map[string][]byte{"c": []byte("5"), "d": []byte("5")},
+			deletedKeys: []string{"c"},
+			expectedKV:  map[string][]byte{"c": []byte("5"), "d": []byte("1")},
+		},
+		{
+			name:        "max: a key deleted then set in the segment keeps the segment's max",
+			policy:      pbsubstreams.Module_KindStore_UPDATE_POLICY_MAX,
+			valueType:   manifest.OutputValueTypeInt64,
+			prev:        map[string][]byte{"c": []byte("10"), "d": []byte("10")},
+			partial:     map[string][]byte{"c": []byte("5"), "d": []byte("5")},
+			deletedKeys: []string{"c"},
+			expectedKV:  map[string][]byte{"c": []byte("5"), "d": []byte("10")},
+		},
+		{
+			name:        "append: a key deleted then appended to in the segment holds only the segment's appends",
+			policy:      pbsubstreams.Module_KindStore_UPDATE_POLICY_APPEND,
+			valueType:   manifest.OutputValueTypeString,
+			prev:        map[string][]byte{"c": []byte("a;"), "d": []byte("a;")},
+			partial:     map[string][]byte{"c": []byte("b;"), "d": []byte("b;")},
+			deletedKeys: []string{"c"},
+			expectedKV:  map[string][]byte{"c": []byte("b;"), "d": []byte("a;b;")},
+		},
+		{
+			name:        "set_if_not_exists: a key deleted then set in the segment takes the segment's value",
+			policy:      pbsubstreams.Module_KindStore_UPDATE_POLICY_SET_IF_NOT_EXISTS,
+			valueType:   manifest.OutputValueTypeString,
+			prev:        map[string][]byte{"c": []byte("old"), "d": []byte("old")},
+			partial:     map[string][]byte{"c": []byte("new"), "d": []byte("new")},
+			deletedKeys: []string{"c"},
+			expectedKV:  map[string][]byte{"c": []byte("new"), "d": []byte("old")},
+		},
 	}
 
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			prev := newStore(test.prev, test.policy, test.valueType)
-			prev.totalSizeBytes = kvSizeBytes(prev.kvImpl)
-			partial := newPartialStore(test.partial, test.policy, test.valueType, nil)
-			partial.DeletedKeys = test.deletedKeys
+	for _, backend := range []string{"memory", "mmap"} {
+		t.Run(backend, func(t *testing.T) {
+			for _, test := range tests {
+				t.Run(test.name, func(t *testing.T) {
+					prev := newStore(nil, test.policy, test.valueType)
+					prev.kvImpl = newTestKVImpl(t, backend)
+					_, err := prev.kvImpl.Load(mapToIter(test.prev))
+					require.NoError(t, err)
+					prev.totalSizeBytes = kvSizeBytes(prev.kvImpl)
+					partial := newPartialStore(test.partial, test.policy, test.valueType, nil)
+					partial.DeletedKeys = test.deletedKeys
 
-			require.NoError(t, prev.Merge(partial))
+					require.NoError(t, prev.Merge(partial))
 
-			got, err := saveToMap(prev.kvImpl.Save())
-			require.NoError(t, err)
-			assert.Equal(t, test.expectedKV, got)
-			assert.Equal(t, kvSizeBytes(prev.kvImpl), prev.totalSizeBytes)
+					got, err := saveToMap(prev.kvImpl.Save())
+					require.NoError(t, err)
+					assert.Equal(t, test.expectedKV, got)
+					assert.Equal(t, kvSizeBytes(prev.kvImpl), prev.totalSizeBytes)
+					assert.Equal(t, len(test.expectedKV), prev.kvImpl.KeyCount())
+				})
+			}
 		})
 	}
+}
+
+func newTestKVImpl(t *testing.T, backend string) KVImpl {
+	t.Helper()
+	if backend == "memory" {
+		return newMemoryKVImpl()
+	}
+
+	kv, err := newMmapKVImplNoSync(filepath.Join(t.TempDir(), "store.db"))
+	require.NoError(t, err)
+	t.Cleanup(func() { kv.Close() })
+	return kv
 }
 
 func newPartialStore(kv map[string][]byte, updatePolicy pbsubstreams.Module_KindStore_UpdatePolicy, valueType string, deletedPrefixes []string) *PartialKV {
@@ -593,7 +659,7 @@ func newPartialStore(kv map[string][]byte, updatePolicy pbsubstreams.Module_Kind
 		recentlyDeletedPrefixes: make(map[string]struct{}),
 	}
 
-	return &PartialKV{baseStore: b, DeletedPrefixes: deletedPrefixes, seen: make(map[string]bool)}
+	return &PartialKV{baseStore: b, DeletedPrefixes: deletedPrefixes, seenPrefixes: make(map[string]bool), seenKeys: make(map[string]bool)}
 }
 
 func newStore(kv map[string][]byte, updatePolicy pbsubstreams.Module_KindStore_UpdatePolicy, valueType string) *FullKV {

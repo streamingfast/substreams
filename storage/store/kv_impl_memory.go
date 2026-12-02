@@ -118,6 +118,17 @@ func (m *memoryKVImpl) Load(it iter.Seq2[marshaller.StoreDataEntry, error]) (*ma
 	return &trailer, nil
 }
 
+func (m *memoryKVImpl) BatchDelete(keys []string) (map[string]int, error) {
+	deleted := make(map[string]int, len(keys))
+	for _, key := range keys {
+		if val, found := m.kv[key]; found {
+			deleted[key] = len(val)
+			delete(m.kv, key)
+		}
+	}
+	return deleted, nil
+}
+
 func (m *memoryKVImpl) BatchSet(kv map[string][]byte) error {
 	for k, v := range kv {
 		m.kv[k] = v

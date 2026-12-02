@@ -8,6 +8,7 @@ import (
 type StoreData struct {
 	Kv             map[string][]byte
 	DeletePrefixes []string
+	DeleteKeys     []string
 }
 
 type StoreDataEntry struct {

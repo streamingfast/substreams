@@ -54,8 +54,9 @@ fn store_delete_key(block: test::Block, s: StoreSetInt64) {
     delete_key(5, "revive");
     s.set(6, "revive", &value);
 
-    // Delete then set once, never touched again: a later segment's partial
-    // must not delete it again on squash.
+    // Delete then set once, never touched again: the squash of the partial
+    // holding block 5 must delete it before merging the segment's value, and
+    // later partials must not delete it.
     if n == 5 {
         delete_key(7, "once");
         s.set(8, "once", &value);

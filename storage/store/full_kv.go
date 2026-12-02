@@ -53,7 +53,7 @@ func (s *FullKV) DerivePartialStore(initialBlock uint64) *PartialKV {
 	return &PartialKV{
 		baseStore:    b,
 		initialBlock: initialBlock,
-		seen:         make(map[string]bool),
+		seenPrefixes: make(map[string]bool),
 		seenKeys:     make(map[string]bool),
 	}
 }

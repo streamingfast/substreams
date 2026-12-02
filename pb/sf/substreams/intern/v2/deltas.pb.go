@@ -33,6 +33,7 @@ const (
 	Operation_SET_BYTES_IF_NOT_EXISTS Operation_Type = 3
 	Operation_APPEND                  Operation_Type = 4
 	Operation_DELETE_PREFIX           Operation_Type = 5
+	Operation_DELETE_KEY              Operation_Type = 22
 	Operation_SET_MAX_BIG_INT         Operation_Type = 6
 	Operation_SET_MAX_INT64           Operation_Type = 7
 	Operation_SET_MAX_FLOAT64         Operation_Type = 8
@@ -48,8 +49,7 @@ const (
 	Operation_SET_SUM_INT64           Operation_Type = 18
 	Operation_SET_SUM_FLOAT64         Operation_Type = 19
 	Operation_SET_SUM_BIG_INT         Operation_Type = 20
-	Operation_SET_SUM_BIG_DECIMAL     Operation_Type = 21
-	Operation_DELETE_KEY              Operation_Type = 22
+	Operation_SET_SUM_BIG_DECIMAL     Operation_Type = 21 // Next value: 23
 )
 
 // Enum value maps for Operation_Type.
@@ -61,6 +61,7 @@ var (
 		3:  "SET_BYTES_IF_NOT_EXISTS",
 		4:  "APPEND",
 		5:  "DELETE_PREFIX",
+		22: "DELETE_KEY",
 		6:  "SET_MAX_BIG_INT",
 		7:  "SET_MAX_INT64",
 		8:  "SET_MAX_FLOAT64",
@@ -77,7 +78,6 @@ var (
 		19: "SET_SUM_FLOAT64",
 		20: "SET_SUM_BIG_INT",
 		21: "SET_SUM_BIG_DECIMAL",
-		22: "DELETE_KEY",
 	}
 	Operation_Type_value = map[string]int32{
 		"SET":                     0,
@@ -86,6 +86,7 @@ var (
 		"SET_BYTES_IF_NOT_EXISTS": 3,
 		"APPEND":                  4,
 		"DELETE_PREFIX":           5,
+		"DELETE_KEY":              22,
 		"SET_MAX_BIG_INT":         6,
 		"SET_MAX_INT64":           7,
 		"SET_MAX_FLOAT64":         8,
@@ -102,7 +103,6 @@ var (
 		"SET_SUM_FLOAT64":         19,
 		"SET_SUM_BIG_INT":         20,
 		"SET_SUM_BIG_DECIMAL":     21,
-		"DELETE_KEY":              22,
 	}
 )
 
@@ -391,7 +391,9 @@ const file_sf_substreams_intern_v2_deltas_proto_rawDesc = "" +
 	"\x17SET_BYTES_IF_NOT_EXISTS\x10\x03\x12\n" +
 	"\n" +
 	"\x06APPEND\x10\x04\x12\x11\n" +
-	"\rDELETE_PREFIX\x10\x05\x12\x13\n" +
+	"\rDELETE_PREFIX\x10\x05\x12\x0e\n" +
+	"\n" +
+	"DELETE_KEY\x10\x16\x12\x13\n" +
 	"\x0fSET_MAX_BIG_INT\x10\x06\x12\x11\n" +
 	"\rSET_MAX_INT64\x10\a\x12\x13\n" +
 	"\x0fSET_MAX_FLOAT64\x10\b\x12\x17\n" +
@@ -408,9 +410,7 @@ const file_sf_substreams_intern_v2_deltas_proto_rawDesc = "" +
 	"\rSET_SUM_INT64\x10\x12\x12\x13\n" +
 	"\x0fSET_SUM_FLOAT64\x10\x13\x12\x13\n" +
 	"\x0fSET_SUM_BIG_INT\x10\x14\x12\x17\n" +
-	"\x13SET_SUM_BIG_DECIMAL\x10\x15\x12\x0e\n" +
-	"\n" +
-	"DELETE_KEY\x10\x16BMZKgithub.com/streamingfast/substreams/pb/sf/substreams/intern/v2;pbssinternalb\x06proto3"
+	"\x13SET_SUM_BIG_DECIMAL\x10\x15BMZKgithub.com/streamingfast/substreams/pb/sf/substreams/intern/v2;pbssinternalb\x06proto3"
 
 var (
 	file_sf_substreams_intern_v2_deltas_proto_rawDescOnce sync.Once

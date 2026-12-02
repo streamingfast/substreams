@@ -144,7 +144,7 @@ func newBenchPartialStore(kv map[string][]byte) *PartialKV {
 		},
 		recentlyDeletedPrefixes: make(DeletedPrefixes),
 	}
-	return &PartialKV{baseStore: b, seen: make(map[string]bool)}
+	return &PartialKV{baseStore: b, seenPrefixes: make(map[string]bool), seenKeys: make(map[string]bool)}
 }
 
 // newBenchFullKVFromImpl creates a FullKV wrapping an already-loaded impl.

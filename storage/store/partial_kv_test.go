@@ -11,6 +11,7 @@ import (
 
 	"github.com/streamingfast/dstore"
 	"github.com/streamingfast/substreams/storage/store/marshaller"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 )
@@ -207,4 +208,24 @@ func TestBigDecimal(t *testing.T) {
 			require.Equal(t, c.value, newBigDecimal)
 		})
 	}
+}
+
+func TestPartialKV_Roll_ResetsDeleted(t *testing.T) {
+	cfg, _ := newLocalTestConfig(t)
+
+	p := cfg.NewPartialKV(0, zap.NewNop())
+	p.DeleteKey(1, "a:1")
+	p.DeletePrefix(2, "b:")
+	require.NoError(t, p.Flush())
+	p.Reset()
+
+	p.Roll(10)
+	assert.Empty(t, p.DeletedKeys)
+	assert.Empty(t, p.DeletedPrefixes)
+
+	// A key or prefix deleted again in the next segment is recorded again.
+	p.DeleteKey(11, "a:1")
+	p.DeletePrefix(12, "b:")
+	assert.Equal(t, []string{"a:1"}, p.DeletedKeys)
+	assert.Equal(t, []string{"b:"}, p.DeletedPrefixes)
 }

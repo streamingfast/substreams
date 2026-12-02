@@ -32,6 +32,14 @@ func (p *PartialKV) Roll(lastBlock uint64) {
 	if err := p.baseStore.kvImpl.Clear(); err != nil {
 		panic(fmt.Sprintf("failed to clear kv impl: %v", err))
 	}
+
+	// The deletes recorded so far belong to the segment just saved: carried
+	// into the next partial, its merge would delete them again from the full
+	// store, along with any key the previous segment set after deleting it.
+	p.DeletedPrefixes = nil
+	p.DeletedKeys = nil
+	clear(p.seen)
+	clear(p.seenKeys)
 }
 
 func (p *PartialKV) InitialBlock() uint64 { return p.initialBlock }

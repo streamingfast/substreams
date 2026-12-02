@@ -679,8 +679,8 @@ github.com/streamingfast/dbin v0.9.1-0.20231117225723-59790c798e2c h1:6WjE2yInE+
 github.com/streamingfast/dbin v0.9.1-0.20231117225723-59790c798e2c/go.mod h1:dbfiy9ORrL8c6ldSq+L0H9pg8TOqqu/FsghsgUEWK54=
 github.com/streamingfast/derr v0.0.0-20250814163534-bd7407bd89d7 h1:KeyhmbdPhEzot+On1XrHSAOmRoeyIRiM0EkGQAqnVxI=
 github.com/streamingfast/derr v0.0.0-20250814163534-bd7407bd89d7/go.mod h1:QSm/AfaDsE0k1xBYi0lW580YJ/WDV/FKZI628tkZR0Y=
-github.com/streamingfast/dgrpc v0.0.0-20260929191947-99e20897ecc7 h1:66e3kGlDJco8hZ7x+9fblUeorismkWpcOsWgvCe7Y0M=
-github.com/streamingfast/dgrpc v0.0.0-20260929191947-99e20897ecc7/go.mod h1:bY6GwaM+J+IonNtsYFI9vY214hypoP/3JWI0YIgasOY=
+github.com/streamingfast/dgrpc v0.0.0-20261124211742-085339f7ac04 h1:/GgGBiL3Sa2zxJdfzc2MC95gP2tV/tZN16MTn1AH9Xc=
+github.com/streamingfast/dgrpc v0.0.0-20261124211742-085339f7ac04/go.mod h1:bY6GwaM+J+IonNtsYFI9vY214hypoP/3JWI0YIgasOY=
 github.com/streamingfast/dhammer v0.0.0-20220506192416-3797a7906da2 h1:/mcLVdwy6NeHWfJwuh2GD4+FMfPa59fkfM15sl8Jejk=
 github.com/streamingfast/dhammer v0.0.0-20220506192416-3797a7906da2/go.mod h1:MyG3U4ABuf7ANS8tix+e8UUevN7B9juhEnAbslS/X3M=
 github.com/streamingfast/dhttp v0.2.0 h1:wOxSF3ZwSE2L3lqMmcPn2cdajTSzRsiW113alRMB2E8=
@@ -714,6 +714,8 @@ github.com/streamingfast/pbgo v0.0.6-0.20260716142331-5a68101bc5a6 h1:rKQwTagKox
 github.com/streamingfast/pbgo v0.0.6-0.20260716142331-5a68101bc5a6/go.mod h1:MHb9nR5zyNyvA1Zi2wud+hWpoILpll7vpLUijvh3YV0=
 github.com/streamingfast/protoreflect v0.0.0-20231205191344-4b629d20ce8d h1:33VIARqUqBUKXJcuQoOS1rVSms54tgxhhNCmrLptpLg=
 github.com/streamingfast/protoreflect v0.0.0-20231205191344-4b629d20ce8d/go.mod h1:aBJivEdekmFWYSQ29EE/fN9IanJWJXbtjy3ky0XD/jE=
+github.com/streamingfast/protox v0.0.0-20260610151242-cd8a8cf98c45 h1:hVLYp14KlfW9mnpNQoTXbHExUWHrX0A7Ey6z/veC5IE=
+github.com/streamingfast/protox v0.0.0-20260610151242-cd8a8cf98c45/go.mod h1:/9DK62G+3E3hKwSMCs9vc+sNCDJBnhCxbb+KnZcIRDQ=
 github.com/streamingfast/sf-tracing v0.0.0-20260716142341-6172a527bdd6 h1:VoNUplIUf72U3CqhcSbS9j2ff6l/+EXJIArvLzVwhuo=
 github.com/streamingfast/sf-tracing v0.0.0-20260716142341-6172a527bdd6/go.mod h1:H57LMxdkHi0MZ+n7xr7zo9PJv7kZZ38du9w0SizLcFU=
 github.com/streamingfast/shutter v1.5.0 h1:NpzDYzj0HVpSiDJVO/FFSL6QIK/YKOxY0gJAtyaTOgs=

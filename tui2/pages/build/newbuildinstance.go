@@ -1,6 +1,8 @@
 package build
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -23,7 +25,13 @@ type BuildInstance struct {
 }
 
 func NewBuild(manifestPath string) (*BuildInstance, error) {
-	cmd := exec.Command("substreams", "build", manifestPath)
+	// Re-run the current binary rather than whatever `substreams` is first on PATH, which may be another version.
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("resolving current executable: %w", err)
+	}
+
+	cmd := exec.Command(executable, "build", manifestPath)
 	buildOut := buildoutput.New(cmd)
 
 	return &BuildInstance{

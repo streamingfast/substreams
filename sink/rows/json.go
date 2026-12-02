@@ -136,3 +136,69 @@ func appendName(dst []byte, name string) ([]byte, error) {
 	dst, err := jsontext.AppendQuote(dst, name)
 	return append(dst, ':'), err
 }
+
+// columnAppender is the part of a row object that differs between the codecs: one member.
+type columnAppender interface {
+	// appendColumn appends the member of the column (with a leading comma unless first), name being its quoted `"name":` prefix. It
+	// returns the new value of first.
+	appendColumn(dst []byte, first bool, r *Row, column *Column, name []byte) ([]byte, bool, error)
+}
+
+// objectCodec is what the codecs have in common: the object around the members and the [RowEncoder] methods that only
+// depend on it. A codec embeds it and points columns at itself.
+type objectCodec struct {
+	names   nameCache
+	columns columnAppender
+}
+
+// WriteRow implements [RowEncoder].
+func (o *objectCodec) WriteRow(enc *jsontext.Encoder, r *Row) error {
+	return writeObject(enc, r, o.appendRow)
+}
+
+// WriteKey implements [RowEncoder].
+func (o *objectCodec) WriteKey(enc *jsontext.Encoder, r *Row) error {
+	return writeObject(enc, r, o.appendKey)
+}
+
+// AppendRow implements [RowEncoder].
+func (o *objectCodec) AppendRow(dst []byte, r *Row) ([]byte, error) {
+	return appendObject(dst, r, o.appendRow)
+}
+
+// MarshalOptions implements [RowEncoder].
+func (o *objectCodec) MarshalOptions() json.Options { return marshalOptions(o.WriteRow) }
+
+func (o *objectCodec) appendRow(dst []byte, r *Row) ([]byte, error) {
+	names, err := o.names.prefixes(r.Table)
+	if err != nil {
+		return dst, err
+	}
+
+	dst = append(dst, '{')
+	first := true
+	for i := range r.Table.Columns {
+		if dst, first, err = o.columns.appendColumn(dst, first, r, &r.Table.Columns[i], names[i]); err != nil {
+			return dst, err
+		}
+	}
+	return append(dst, '}'), nil
+}
+
+func (o *objectCodec) appendKey(dst []byte, r *Row) ([]byte, error) {
+	names, err := o.names.prefixes(r.Table)
+	if err != nil {
+		return dst, err
+	}
+
+	dst = append(dst, '{')
+	first := true
+	key := r.Key()
+	for i := range key.Len() {
+		column := key.Column(i)
+		if dst, first, err = o.columns.appendColumn(dst, first, r, column, names[column.ID]); err != nil {
+			return dst, err
+		}
+	}
+	return append(dst, '}'), nil
+}

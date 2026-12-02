@@ -17,29 +17,13 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	sqlbytes "github.com/streamingfast/substreams/sink/sql/bytes"
+	"github.com/streamingfast/substreams/sink/rows/bytesenc"
 	"github.com/streamingfast/substreams/sink/sql/tests/relations"
 )
 
-// oneColumn builds a row of a hand-made table with a single column.
-func oneColumn(t LogicalType, v protoreflect.Value) *Row {
-	column := Column{ID: 0, Name: "c", Type: t}
-	table := &Table{Name: "t", Columns: []Column{column}}
-	row := &Row{Table: table, Values: []protoreflect.Value{v}}
-	row.Present.set(0)
-	return row
-}
-
-func appendOne(t *testing.T, c RowEncoder, r *Row) string {
-	t.Helper()
-	out, err := c.AppendRow(nil, r)
-	require.NoError(t, err)
-	return string(out)
-}
-
 func TestJSON_Canonical(t *testing.T) {
 	c := compile(t, JSONOptions{})
-	pad := compile(t, JSONOptions{Decimal: DecimalPadScale})
+	pad := compile(t, JSONOptions{Decimal: DecimalModePadScale})
 
 	bigint := func(signed bool, bits uint16) LogicalType {
 		return LogicalType{Kind: KindBigint, Bits: bits, Signed: signed}
@@ -148,10 +132,10 @@ func TestJSON_Floats(t *testing.T) {
 	assert.Equal(t, `{"c":"NaN"}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, nan)))
 	assert.Equal(t, `{"c":"Infinity"}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, inf)))
 	assert.Equal(t, `{"c":"-Infinity"}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, protoreflect.ValueOfFloat64(math.Inf(-1)))))
-	assert.Equal(t, `{"c":null}`, appendOne(t, compile(t, JSONOptions{Float: FloatSpecialNull}), oneColumn(typ, nan)))
+	assert.Equal(t, `{"c":null}`, appendOne(t, compile(t, JSONOptions{Float: FloatModeNull}), oneColumn(typ, nan)))
 	assert.Equal(t, `{"c":-0}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, protoreflect.ValueOfFloat64(math.Copysign(0, -1)))))
 
-	_, err := compile(t, JSONOptions{Float: FloatSpecialError}).AppendRow(nil, oneColumn(typ, nan))
+	_, err := compile(t, JSONOptions{Float: FloatModeError}).AppendRow(nil, oneColumn(typ, nan))
 	require.Error(t, err)
 
 	// The float32 prints with its own shortest representation, not as a widened float64.
@@ -167,19 +151,19 @@ func TestJSON_Enum(t *testing.T) {
 
 	assert.Equal(t, `{"c":"TYPE_STRING"}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, known)))
 	assert.Equal(t, `{"c":999}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, unknown)))
-	assert.Equal(t, `{"c":9}`, appendOne(t, compile(t, JSONOptions{Enum: EnumNumber}), oneColumn(typ, known)))
+	assert.Equal(t, `{"c":9}`, appendOne(t, compile(t, JSONOptions{Enum: EnumModeNumber}), oneColumn(typ, known)))
 }
 
 func TestJSON_BytesEncodings(t *testing.T) {
 	typ := LogicalType{Kind: KindBytes}
 	value := protoreflect.ValueOfBytes([]byte{0xde, 0xad, 0xbe, 0xef})
 
-	cases := map[sqlbytes.Encoding]string{
-		sqlbytes.EncodingRaw:       `{"c":"3q2+7w=="}`,
-		sqlbytes.EncodingBase64:    `{"c":"3q2+7w=="}`,
-		sqlbytes.EncodingHex:       `{"c":"deadbeef"}`,
-		sqlbytes.EncodingHexWith0x: `{"c":"0xdeadbeef"}`,
-		sqlbytes.EncodingBase58:    `{"c":"6h8cQN"}`,
+	cases := map[bytesenc.Encoding]string{
+		bytesenc.EncodingRaw:       `{"c":"3q2+7w=="}`,
+		bytesenc.EncodingBase64:    `{"c":"3q2+7w=="}`,
+		bytesenc.EncodingHex:       `{"c":"deadbeef"}`,
+		bytesenc.EncodingHexWith0x: `{"c":"0xdeadbeef"}`,
+		bytesenc.EncodingBase58:    `{"c":"6h8cQN"}`,
 	}
 	for encoding, want := range cases {
 		t.Run(encoding.String(), func(t *testing.T) {
@@ -187,7 +171,7 @@ func TestJSON_BytesEncodings(t *testing.T) {
 		})
 	}
 
-	_, err := JSONOptions{Bytes: sqlbytes.Encoding(99)}.Compile()
+	_, err := JSONOptions{Bytes: bytesenc.Encoding(99)}.Compile()
 	require.Error(t, err)
 }
 
@@ -197,9 +181,9 @@ func TestJSON_Int64Modes(t *testing.T) {
 	typ := LogicalType{Kind: KindInt64}
 
 	assert.Equal(t, `{"c":"1152921504606846976"}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, big)))
-	assert.Equal(t, `{"c":1152921504606846976}`, appendOne(t, compile(t, JSONOptions{Int64: Int64Number}), oneColumn(typ, big)))
-	assert.Equal(t, `{"c":"1152921504606846976"}`, appendOne(t, compile(t, JSONOptions{Int64: Int64Safe}), oneColumn(typ, big)))
-	assert.Equal(t, `{"c":-5}`, appendOne(t, compile(t, JSONOptions{Int64: Int64Safe}), oneColumn(typ, small)))
+	assert.Equal(t, `{"c":1152921504606846976}`, appendOne(t, compile(t, JSONOptions{Int64: Int64ModeNumber}), oneColumn(typ, big)))
+	assert.Equal(t, `{"c":"1152921504606846976"}`, appendOne(t, compile(t, JSONOptions{Int64: Int64ModeSafe}), oneColumn(typ, big)))
+	assert.Equal(t, `{"c":-5}`, appendOne(t, compile(t, JSONOptions{Int64: Int64ModeSafe}), oneColumn(typ, small)))
 	assert.Equal(t, `{"c":"-5"}`, appendOne(t, compile(t, JSONOptions{}), oneColumn(typ, small)))
 }
 
@@ -235,7 +219,7 @@ func TestJSON_StructUnsupported(t *testing.T) {
 
 func TestJSON_Entrypoints(t *testing.T) {
 	p := newRelationsProducer(t)
-	c := compile(t, JSONOptions{Bytes: sqlbytes.EncodingHex})
+	c := compile(t, JSONOptions{Bytes: bytesenc.EncodingHex})
 	msg := typesOutput(&relations.TypesTest{Id: 7, BytesField: []byte{1}}).ProtoReflect()
 
 	for row, err := range p.Rows(testBlock, msg) {
@@ -335,7 +319,7 @@ func TestProtoJSON_RoundTrip(t *testing.T) {
 
 // TestJSON_RoundTrip: what the typed JSON writes decodes back to the source values.
 func TestJSON_RoundTrip(t *testing.T) {
-	codec := compile(t, JSONOptions{Bytes: sqlbytes.EncodingHexWith0x})
+	codec := compile(t, JSONOptions{Bytes: bytesenc.EncodingHexWith0x})
 	source := fullTypesTest()
 
 	got := encodeTable(t, codec, typesOutput(source).ProtoReflect(), "types_tests")
@@ -356,7 +340,7 @@ func TestJSON_RoundTrip(t *testing.T) {
 	assert.Nil(t, decoded["optional_string_not_set"])
 	assert.Nil(t, decoded["level1"])
 
-	back, err := sqlbytes.EncodingHexWith0x.DecodeBytes(decoded["bytes_field"])
+	back, err := bytesenc.EncodingHexWith0x.DecodeBytes(decoded["bytes_field"])
 	require.NoError(t, err)
 	assert.Equal(t, source.BytesField, back)
 
@@ -366,22 +350,22 @@ func TestJSON_RoundTrip(t *testing.T) {
 }
 
 func TestJSONOptions_Parse(t *testing.T) {
-	for _, m := range []Int64Mode{Int64String, Int64Number, Int64Safe} {
+	for _, m := range []Int64Mode{Int64ModeString, Int64ModeNumber, Int64ModeSafe} {
 		got, err := ParseInt64Mode(m.String())
 		require.NoError(t, err)
 		assert.Equal(t, m, got)
 	}
-	for _, m := range []FloatMode{FloatSpecialString, FloatSpecialNull, FloatSpecialError} {
+	for _, m := range []FloatMode{FloatModeString, FloatModeNull, FloatModeError} {
 		got, err := ParseFloatMode(m.String())
 		require.NoError(t, err)
 		assert.Equal(t, m, got)
 	}
-	for _, m := range []EnumMode{EnumName, EnumNumber} {
+	for _, m := range []EnumMode{EnumModeName, EnumModeNumber} {
 		got, err := ParseEnumMode(m.String())
 		require.NoError(t, err)
 		assert.Equal(t, m, got)
 	}
-	for _, m := range []DecimalMode{DecimalMinimal, DecimalPadScale} {
+	for _, m := range []DecimalMode{DecimalModeMinimal, DecimalModePadScale} {
 		got, err := ParseDecimalMode(m.String())
 		require.NoError(t, err)
 		assert.Equal(t, m, got)
@@ -425,4 +409,20 @@ func TestJSON_WriteRowFollowsEncoderFormatting(t *testing.T) {
 	enc := jsontext.NewEncoder(&buf, jsontext.Multiline(true), jsontext.WithIndent("  "))
 	require.NoError(t, compile(t, JSONOptions{}).WriteRow(enc, row))
 	assert.Equal(t, "{\n  \"c\": 1\n}\n", buf.String())
+}
+
+// oneColumn builds a row of a hand-made table with a single column.
+func oneColumn(t LogicalType, v protoreflect.Value) *Row {
+	column := Column{ID: 0, Name: "c", Type: t}
+	table := &Table{Name: "t", Columns: []Column{column}}
+	row := &Row{Table: table, Values: []protoreflect.Value{v}}
+	row.Present.set(0)
+	return row
+}
+
+func appendOne(t *testing.T, c RowEncoder, r *Row) string {
+	t.Helper()
+	out, err := c.AppendRow(nil, r)
+	require.NoError(t, err)
+	return string(out)
 }

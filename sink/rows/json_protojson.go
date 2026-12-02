@@ -3,7 +3,6 @@ package rows
 import (
 	"encoding/base64"
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"fmt"
 	"strconv"
 
@@ -27,9 +26,9 @@ type ProtoJSONOptions struct {
 //
 // It needs [Column.Field], so it cannot encode hand-built tables without descriptors.
 type ProtoJSONCodec struct {
+	objectCodec
 	opts      ProtoJSONOptions
 	protojson protojson.MarshalOptions
-	names     nameCache
 }
 
 // Compile returns the codec.
@@ -38,6 +37,7 @@ func (o ProtoJSONOptions) Compile() (*ProtoJSONCodec, error) {
 		opts:      o,
 		protojson: protojson.MarshalOptions{UseProtoNames: o.UseProtoNames, EmitDefaultValues: true},
 	}
+	c.columns = c
 	c.names.name = func(column *Column) string {
 		if column.Field == nil {
 			return column.Name
@@ -61,60 +61,6 @@ func (c *ProtoJSONCodec) Supports(s *Schema) error {
 		}
 	}
 	return nil
-}
-
-// WriteRow implements [RowEncoder].
-func (c *ProtoJSONCodec) WriteRow(enc *jsontext.Encoder, r *Row) error {
-	return writeObject(enc, r, c.appendRow)
-}
-
-// WriteKey implements [RowEncoder].
-func (c *ProtoJSONCodec) WriteKey(enc *jsontext.Encoder, r *Row) error {
-	return writeObject(enc, r, c.appendKey)
-}
-
-// AppendRow implements [RowEncoder].
-func (c *ProtoJSONCodec) AppendRow(dst []byte, r *Row) ([]byte, error) {
-	return appendObject(dst, r, c.appendRow)
-}
-
-// MarshalOptions implements [RowEncoder].
-func (c *ProtoJSONCodec) MarshalOptions() json.Options { return marshalOptions(c.WriteRow) }
-
-func (c *ProtoJSONCodec) appendRow(dst []byte, r *Row) ([]byte, error) {
-	names, err := c.names.prefixes(r.Table)
-	if err != nil {
-		return dst, err
-	}
-
-	dst = append(dst, '{')
-	first := true
-	for i := range r.Table.Columns {
-		var err error
-		if dst, first, err = c.appendColumn(dst, first, r, &r.Table.Columns[i], names[i]); err != nil {
-			return dst, err
-		}
-	}
-	return append(dst, '}'), nil
-}
-
-func (c *ProtoJSONCodec) appendKey(dst []byte, r *Row) ([]byte, error) {
-	names, err := c.names.prefixes(r.Table)
-	if err != nil {
-		return dst, err
-	}
-
-	dst = append(dst, '{')
-	first := true
-	key := r.Key()
-	for i := range key.Len() {
-		column := key.Column(i)
-		var err error
-		if dst, first, err = c.appendColumn(dst, first, r, column, names[column.ID]); err != nil {
-			return dst, err
-		}
-	}
-	return append(dst, '}'), nil
 }
 
 func (c *ProtoJSONCodec) appendColumn(dst []byte, first bool, r *Row, column *Column, name []byte) ([]byte, bool, error) {
@@ -173,9 +119,9 @@ func (c *ProtoJSONCodec) appendValue(dst []byte, fd protoreflect.FieldDescriptor
 	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
 		return append(strconv.AppendUint(append(dst, '"'), v.Uint(), 10), '"'), nil
 	case protoreflect.FloatKind:
-		return appendFloat(dst, FloatSpecialString, v.Float(), 32)
+		return appendFloat(dst, FloatModeString, v.Float(), 32)
 	case protoreflect.DoubleKind:
-		return appendFloat(dst, FloatSpecialString, v.Float(), 64)
+		return appendFloat(dst, FloatModeString, v.Float(), 64)
 	case protoreflect.BytesKind:
 		return append(base64.StdEncoding.AppendEncode(append(dst, '"'), v.Bytes()), '"'), nil
 	case protoreflect.EnumKind:

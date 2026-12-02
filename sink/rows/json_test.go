@@ -14,13 +14,46 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	sqlbytes "github.com/streamingfast/substreams/sink/sql/bytes"
+	"github.com/streamingfast/substreams/sink/rows/bytesenc"
 	"github.com/streamingfast/substreams/sink/sql/tests/relations"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 const maxUint256 = "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+
+func TestJSON_Golden(t *testing.T) {
+	cases := []struct {
+		name  string
+		codec RowEncoder
+		in    *relations.TypesTest
+	}{
+		{"default", compile(t, JSONOptions{}), fullTypesTest()},
+		{"hex_number_pad_enumnumber_omit", compile(t, JSONOptions{
+			Bytes: bytesenc.EncodingHexWith0x, Int64: Int64ModeNumber, Decimal: DecimalModePadScale, Enum: EnumModeNumber, OmitAbsent: true,
+		}), fullTypesTest()},
+		{"base58_safe", compile(t, JSONOptions{Bytes: bytesenc.EncodingBase58, Int64: Int64ModeSafe}), fullTypesTest()},
+		{"hex_float_null", compile(t, JSONOptions{Bytes: bytesenc.EncodingHex, Float: FloatModeNull}), func() *relations.TypesTest {
+			m := fullTypesTest()
+			m.DoubleField, m.FloatField = math.NaN(), float32(math.Inf(-1))
+			return m
+		}()},
+		{"protojson", compileProto(t, ProtoJSONOptions{}), fullTypesTest()},
+		{"protojson_proto_names", compileProto(t, ProtoJSONOptions{UseProtoNames: true}), fullTypesTest()},
+		{"empty", compile(t, JSONOptions{}), &relations.TypesTest{}},
+		{"empty_protojson", compileProto(t, ProtoJSONOptions{}), &relations.TypesTest{}},
+	}
+
+	for _, c := range cases {
+		for _, f := range factories() {
+			t.Run(c.name+"/"+f.name, func(t *testing.T) {
+				got := encodeTable(t, c.codec, f.make(t, typesOutput(c.in)), "types_tests")
+				require.Len(t, got, 1)
+				golden(t, c.name, got[0])
+			})
+		}
+	}
+}
 
 // fullTypesTest sets every column of the types_tests table that the typed JSON can write (no struct).
 func fullTypesTest() *relations.TypesTest {
@@ -113,37 +146,4 @@ func golden(t *testing.T, name string, got string) {
 	want, err := os.ReadFile(path)
 	require.NoError(t, err, "run with -update to create the golden file")
 	assert.Equal(t, string(want), string(pretty)+"\n")
-}
-
-func TestJSON_Golden(t *testing.T) {
-	cases := []struct {
-		name  string
-		codec RowEncoder
-		in    *relations.TypesTest
-	}{
-		{"default", compile(t, JSONOptions{}), fullTypesTest()},
-		{"hex_number_pad_enumnumber_omit", compile(t, JSONOptions{
-			Bytes: sqlbytes.EncodingHexWith0x, Int64: Int64Number, Decimal: DecimalPadScale, Enum: EnumNumber, OmitAbsent: true,
-		}), fullTypesTest()},
-		{"base58_safe", compile(t, JSONOptions{Bytes: sqlbytes.EncodingBase58, Int64: Int64Safe}), fullTypesTest()},
-		{"hex_float_null", compile(t, JSONOptions{Bytes: sqlbytes.EncodingHex, Float: FloatSpecialNull}), func() *relations.TypesTest {
-			m := fullTypesTest()
-			m.DoubleField, m.FloatField = math.NaN(), float32(math.Inf(-1))
-			return m
-		}()},
-		{"protojson", compileProto(t, ProtoJSONOptions{}), fullTypesTest()},
-		{"protojson_proto_names", compileProto(t, ProtoJSONOptions{UseProtoNames: true}), fullTypesTest()},
-		{"empty", compile(t, JSONOptions{}), &relations.TypesTest{}},
-		{"empty_protojson", compileProto(t, ProtoJSONOptions{}), &relations.TypesTest{}},
-	}
-
-	for _, c := range cases {
-		for _, f := range factories() {
-			t.Run(c.name+"/"+f.name, func(t *testing.T) {
-				got := encodeTable(t, c.codec, f.make(t, typesOutput(c.in)), "types_tests")
-				require.Len(t, got, 1)
-				golden(t, c.name, got[0])
-			})
-		}
-	}
 }

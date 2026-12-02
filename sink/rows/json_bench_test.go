@@ -16,47 +16,6 @@ import (
 	"github.com/streamingfast/substreams/sink/sql/tests/relations"
 )
 
-// scalarTypesTests are 1000 scalar heavy types_tests messages, without the struct columns the typed JSON cannot write.
-func scalarTypesTests() []*relations.TypesTest {
-	out := make([]*relations.TypesTest, 1000)
-	for i := range out {
-		m := fullTypesTest()
-		m.Id = uint64(i)
-		m.DoubleField, m.RepeatedDoubleField = 1.5, []float64{0.5, 2.5}
-		m.Int64Field = int64(i)
-		m.StringField = "hello"
-		m.Str_2Int128, m.Str_2Int256, m.Str_2Uint256 = "123456789012345678901234567890", "-42", "123456789012345678901234567890"
-		m.Str_2Decimal128 = "12.3456"
-		out[i] = m
-	}
-	return out
-}
-
-// detachedRows returns the types_tests rows of the messages, detached so the benchmark times the encoding only.
-func detachedRows(b *testing.B, messages []*relations.TypesTest) []*Row {
-	b.Helper()
-
-	out := &relations.Output{}
-	for _, m := range messages {
-		out.Entities = append(out.Entities, &relations.Entity{Entity: &relations.Entity_TypesTest{TypesTest: m}})
-	}
-	payload, err := proto.Marshal(out)
-	require.NoError(b, err)
-
-	dynamic := dynamicpb.NewMessage(relationsDescriptor())
-	require.NoError(b, proto.Unmarshal(payload, dynamic))
-
-	p, err := NewSchemaRowProducer(relationsDescriptor())
-	require.NoError(b, err)
-
-	var rows []*Row
-	for row, err := range p.Rows(testBlock, protoreflect.Message(dynamic)) {
-		require.NoError(b, err)
-		rows = append(rows, row.Detach())
-	}
-	return rows
-}
-
 func BenchmarkJSONEncode(b *testing.B) {
 	messages := scalarTypesTests()
 	rows := detachedRows(b, messages)
@@ -153,4 +112,45 @@ func BenchmarkJSONEncode(b *testing.B) {
 			}
 		})
 	})
+}
+
+// scalarTypesTests are 1000 scalar heavy types_tests messages, without the struct columns the typed JSON cannot write.
+func scalarTypesTests() []*relations.TypesTest {
+	out := make([]*relations.TypesTest, 1000)
+	for i := range out {
+		m := fullTypesTest()
+		m.Id = uint64(i)
+		m.DoubleField, m.RepeatedDoubleField = 1.5, []float64{0.5, 2.5}
+		m.Int64Field = int64(i)
+		m.StringField = "hello"
+		m.Str_2Int128, m.Str_2Int256, m.Str_2Uint256 = "123456789012345678901234567890", "-42", "123456789012345678901234567890"
+		m.Str_2Decimal128 = "12.3456"
+		out[i] = m
+	}
+	return out
+}
+
+// detachedRows returns the types_tests rows of the messages, detached so the benchmark times the encoding only.
+func detachedRows(b *testing.B, messages []*relations.TypesTest) []*Row {
+	b.Helper()
+
+	out := &relations.Output{}
+	for _, m := range messages {
+		out.Entities = append(out.Entities, &relations.Entity{Entity: &relations.Entity_TypesTest{TypesTest: m}})
+	}
+	payload, err := proto.Marshal(out)
+	require.NoError(b, err)
+
+	dynamic := dynamicpb.NewMessage(relationsDescriptor())
+	require.NoError(b, proto.Unmarshal(payload, dynamic))
+
+	p, err := NewSchemaRowProducer(relationsDescriptor())
+	require.NoError(b, err)
+
+	var rows []*Row
+	for row, err := range p.Rows(testBlock, protoreflect.Message(dynamic)) {
+		require.NoError(b, err)
+		rows = append(rows, row.Detach())
+	}
+	return rows
 }

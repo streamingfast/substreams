@@ -12,6 +12,7 @@ const KVEntryProtoTag = 0x0a
 const KVEntryKeyProtoTag = 0x0a
 const KVEntryValueProtoTag = 0x12
 const DeletePrefixEntryProtoTag = 0x12
+const DeleteKeyEntryProtoTag = 0x1a
 
 // ProtoingFast is a custom proto marshaller, that will marshal and unmarshall the storeData into a predefined
 // proto struct (see below). The motivation here is that we want to write a proto message, making it readable by
@@ -31,16 +32,19 @@ func (p *ProtoingFast) Unmarshal(in []byte) (*StoreData, uint64, error) {
 	return &StoreData{
 		Kv:             stateData.GetKv(),
 		DeletePrefixes: stateData.GetDeletePrefixes(),
+		DeleteKeys:     stateData.GetDeleteKeys(),
 	}, 0, nil
 }
 
 func (p *ProtoingFast) Marshal(data *StoreData) ([]byte, error) {
 	sizeInBytes := p.kvByteSize(data.Kv)
 	sizeInBytes += p.listByteSize(data.DeletePrefixes)
+	sizeInBytes += p.listByteSize(data.DeleteKeys)
 	buffer := make([]byte, sizeInBytes)
 	cursor := buffer
 	cursor = p.writeKV(cursor, data.Kv)
-	p.writeDeletePrefix(cursor, data.DeletePrefixes)
+	cursor = p.writeList(cursor, DeletePrefixEntryProtoTag, data.DeletePrefixes)
+	p.writeList(cursor, DeleteKeyEntryProtoTag, data.DeleteKeys)
 	return buffer, nil
 
 }
@@ -69,7 +73,7 @@ func kvEntryByteSize(key string, value []byte) int {
 func (p *ProtoingFast) listByteSize(list []string) int {
 	size := 0
 	for _, l := range list {
-		size += 1                                // List element proto tag 0x12 (field number 2 [the DeletePrefix field], type LEN [string])
+		size += 1                                // List element proto tag, 0x12 or 0x1a (field number 2 [DeletePrefix] or 3 [DeleteKey], type LEN [string])
 		size += uvarintByteCount(uint64(len(l))) // Number of bytes (characters) to write
 		size += len(l)                           // string
 	}
@@ -105,9 +109,9 @@ func (p *ProtoingFast) writeKV(cursor []byte, entries map[string][]byte) []byte 
 	return cursor
 }
 
-func (p *ProtoingFast) writeDeletePrefix(cursor []byte, entries []string) []byte {
+func (p *ProtoingFast) writeList(cursor []byte, tag byte, entries []string) []byte {
 	for _, value := range entries {
-		copy(cursor, []byte{DeletePrefixEntryProtoTag})
+		copy(cursor, []byte{tag})
 		cursor = cursor[1:]
 
 		written := binary.PutUvarint(cursor, uint64(len(value)))

@@ -103,6 +103,7 @@ func (m *memoryKVImpl) Load(it iter.Seq2[marshaller.StoreDataEntry, error]) (*ma
 		}
 		if t := entry.Trailer(); t != nil {
 			trailer.DeletePrefixes = append(trailer.DeletePrefixes, t.DeletePrefixes...)
+			trailer.DeleteKeys = append(trailer.DeleteKeys, t.DeleteKeys...)
 			if t.TotalSizeBytes > 0 {
 				trailer.TotalSizeBytes = t.TotalSizeBytes
 			}
@@ -115,6 +116,17 @@ func (m *memoryKVImpl) Load(it iter.Seq2[marshaller.StoreDataEntry, error]) (*ma
 		m.kv[strings.Clone(kv.Key)] = kv.Value
 	}
 	return &trailer, nil
+}
+
+func (m *memoryKVImpl) BatchDelete(keys []string) (map[string]int, error) {
+	deleted := make(map[string]int, len(keys))
+	for _, key := range keys {
+		if val, found := m.kv[key]; found {
+			deleted[key] = len(val)
+			delete(m.kv, key)
+		}
+	}
+	return deleted, nil
 }
 
 func (m *memoryKVImpl) BatchSet(kv map[string][]byte) error {

@@ -33,6 +33,7 @@ const (
 	Operation_SET_BYTES_IF_NOT_EXISTS Operation_Type = 3
 	Operation_APPEND                  Operation_Type = 4
 	Operation_DELETE_PREFIX           Operation_Type = 5
+	Operation_DELETE_KEY              Operation_Type = 22
 	Operation_SET_MAX_BIG_INT         Operation_Type = 6
 	Operation_SET_MAX_INT64           Operation_Type = 7
 	Operation_SET_MAX_FLOAT64         Operation_Type = 8
@@ -48,7 +49,7 @@ const (
 	Operation_SET_SUM_INT64           Operation_Type = 18
 	Operation_SET_SUM_FLOAT64         Operation_Type = 19
 	Operation_SET_SUM_BIG_INT         Operation_Type = 20
-	Operation_SET_SUM_BIG_DECIMAL     Operation_Type = 21
+	Operation_SET_SUM_BIG_DECIMAL     Operation_Type = 21 // Next value: 23
 )
 
 // Enum value maps for Operation_Type.
@@ -60,6 +61,7 @@ var (
 		3:  "SET_BYTES_IF_NOT_EXISTS",
 		4:  "APPEND",
 		5:  "DELETE_PREFIX",
+		22: "DELETE_KEY",
 		6:  "SET_MAX_BIG_INT",
 		7:  "SET_MAX_INT64",
 		8:  "SET_MAX_FLOAT64",
@@ -84,6 +86,7 @@ var (
 		"SET_BYTES_IF_NOT_EXISTS": 3,
 		"APPEND":                  4,
 		"DELETE_PREFIX":           5,
+		"DELETE_KEY":              22,
 		"SET_MAX_BIG_INT":         6,
 		"SET_MAX_INT64":           7,
 		"SET_MAX_FLOAT64":         8,
@@ -375,12 +378,12 @@ const file_sf_substreams_intern_v2_deltas_proto_rawDesc = "" +
 	"Operations\x12D\n" +
 	"\n" +
 	"operations\x18\x01 \x03(\v2$.sf.substreams.internal.v2.OperationR\n" +
-	"operations\"\xc0\x04\n" +
+	"operations\"\xd0\x04\n" +
 	"\tOperation\x12=\n" +
 	"\x04type\x18\x01 \x01(\x0e2).sf.substreams.internal.v2.Operation.TypeR\x04type\x12\x10\n" +
 	"\x03ord\x18\x02 \x01(\x04R\x03ord\x12\x10\n" +
 	"\x03key\x18\x03 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x04 \x01(\fR\x05value\"\xb9\x03\n" +
+	"\x05value\x18\x04 \x01(\fR\x05value\"\xc9\x03\n" +
 	"\x04Type\x12\a\n" +
 	"\x03SET\x10\x00\x12\r\n" +
 	"\tSET_BYTES\x10\x01\x12\x15\n" +
@@ -388,7 +391,9 @@ const file_sf_substreams_intern_v2_deltas_proto_rawDesc = "" +
 	"\x17SET_BYTES_IF_NOT_EXISTS\x10\x03\x12\n" +
 	"\n" +
 	"\x06APPEND\x10\x04\x12\x11\n" +
-	"\rDELETE_PREFIX\x10\x05\x12\x13\n" +
+	"\rDELETE_PREFIX\x10\x05\x12\x0e\n" +
+	"\n" +
+	"DELETE_KEY\x10\x16\x12\x13\n" +
 	"\x0fSET_MAX_BIG_INT\x10\x06\x12\x11\n" +
 	"\rSET_MAX_INT64\x10\a\x12\x13\n" +
 	"\x0fSET_MAX_FLOAT64\x10\b\x12\x17\n" +

@@ -20,7 +20,8 @@ func mmapFull(t *testing.T, kv map[string][]byte, up pbsubstreams.Module_KindSto
 	impl, err := newMmapKVImplWithConfig("full", "h", &MmapBackendConfig{ScratchSpace: t.TempDir()})
 	require.NoError(t, err)
 	t.Cleanup(func() { impl.Close() })
-	_, err = impl.Load(mapToIter(kv)); require.NoError(t, err)
+	_, err = impl.Load(mapToIter(kv))
+	require.NoError(t, err)
 	return &FullKV{baseStore: &baseStore{
 		kvImpl: impl, kvOps: &pbssinternal.Operations{},
 		Config:                  &Config{updatePolicy: up, valueType: vt},
@@ -34,10 +35,12 @@ func mmapPartial(t *testing.T, kv map[string][]byte, up pbsubstreams.Module_Kind
 	impl, err := newMmapKVImplWithConfig("partial", "h", &MmapBackendConfig{ScratchSpace: t.TempDir()})
 	require.NoError(t, err)
 	t.Cleanup(func() { impl.Close() })
-	_, err = impl.Load(mapToIter(kv)); require.NoError(t, err)
+	_, err = impl.Load(mapToIter(kv))
+	require.NoError(t, err)
 	return &PartialKV{
-		baseStore: &baseStore{kvImpl: impl, Config: &Config{updatePolicy: up, valueType: vt}, recentlyDeletedPrefixes: make(map[string]struct{})},
-		seen:      make(map[string]bool),
+		baseStore:    &baseStore{kvImpl: impl, Config: &Config{updatePolicy: up, valueType: vt}, recentlyDeletedPrefixes: make(map[string]struct{})},
+		seenPrefixes: make(map[string]bool),
+		seenKeys:     make(map[string]bool),
 	}
 }
 

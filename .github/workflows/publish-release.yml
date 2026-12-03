@@ -30,7 +30,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || inputs.tag }}
+          # A manual run checks out the branch it was started from: the tag does not exist yet
+          # while the release is still a draft.
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
           fetch-depth: 0
 
       - name: Detect release PR

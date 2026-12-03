@@ -29,8 +29,11 @@ type fieldPlan struct {
 	col   ColumnID // planColumn
 	// presence is true when the column value can be absent and Has decides it.
 	presence bool
-	child    *msgPlan // planChild, planChildList
-	check    checkKind
+	// list is true for a repeated column: when Has says it is empty the walk uses [emptyListValue] instead of
+	// asking the message, which for dynamicpb allocates a fresh empty list on every call.
+	list  bool
+	child *msgPlan // planChild, planChildList
+	check checkKind
 }
 
 // msgPlan is the pre-computed walk of one message type, so the walk never reads descriptors' options.
@@ -40,6 +43,13 @@ type msgPlan struct {
 	tid    TableID
 	hasTbl bool
 	fields []fieldPlan
+	// byIndex maps a field descriptor index to its position in fields, -1 for fields the walk ignores.
+	byIndex []int32
+	// template holds the value of every column of the table when the message leaves it unset (the field default, an
+	// empty list, or no value for an absent optional) and templatePresent the matching presence bits. The walk copies
+	// it into the row and then only overwrites what the message populates.
+	template        []protoreflect.Value
+	templatePresent Present
 	// children are the tables directly reachable through pass-through children, filled after resolution.
 	children []TableID
 }
@@ -117,6 +127,7 @@ func Resolve(root protoreflect.MessageDescriptor, opts ...Option) (*Schema, erro
 		if p.hasTbl {
 			p.table = &s.Tables[p.tid]
 		}
+		p.finalize()
 	}
 	for i := range s.Tables {
 		s.maxColumns = max(s.maxColumns, len(s.Tables[i].Columns))
@@ -236,7 +247,7 @@ func (r *resolver) plan(md protoreflect.MessageDescriptor) (*msgPlan, error) {
 			return nil, fmt.Errorf("message %q: %w", md.FullName(), err)
 		}
 
-		p.fields = append(p.fields, fieldPlan{field: fd, kind: planColumn, col: column.ID, presence: column.Optional, check: check})
+		p.fields = append(p.fields, fieldPlan{field: fd, kind: planColumn, col: column.ID, presence: column.Optional, list: fd.IsList(), check: check})
 		columns = append(columns, column)
 	}
 
@@ -568,4 +579,38 @@ func (r *resolver) reachableTables(p *msgPlan) []TableID {
 	}
 	visit(p)
 	return out
+}
+
+// finalize computes what the walk needs to read a message through Range: the field index lookup and the row template.
+func (p *msgPlan) finalize() {
+	p.byIndex = make([]int32, p.md.Fields().Len())
+	for i := range p.byIndex {
+		p.byIndex[i] = -1
+	}
+	for i := range p.fields {
+		p.byIndex[p.fields[i].field.Index()] = int32(i)
+	}
+
+	if !p.hasTbl {
+		return
+	}
+
+	p.template = make([]protoreflect.Value, len(p.table.Columns))
+	p.templatePresent = Present{}
+	for i := range p.fields {
+		fp := &p.fields[i]
+		if fp.kind != planColumn {
+			continue
+		}
+
+		switch {
+		case fp.list:
+			p.template[fp.col] = emptyListValue
+		case fp.presence:
+			continue
+		default:
+			p.template[fp.col] = fp.field.Default()
+		}
+		p.templatePresent.set(fp.col)
+	}
 }

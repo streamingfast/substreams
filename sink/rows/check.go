@@ -110,14 +110,23 @@ func CheckDecimal(s string, bits uint16, scale int32) error {
 }
 
 func checkDigits(digits string, bits uint16) error {
+	// One pass: validate the characters and find the first significant digit.
+	leading, seenNonZero := 0, false
 	for i := range len(digits) {
-		if digits[i] < '0' || digits[i] > '9' {
-			return fmt.Errorf("unexpected character %q", digits[i])
+		c := digits[i]
+		if c < '0' || c > '9' {
+			return fmt.Errorf("unexpected character %q", c)
+		}
+		if !seenNonZero {
+			if c == '0' {
+				leading++
+			} else {
+				seenNonZero = true
+			}
 		}
 	}
 
-	significant := len(strings.TrimLeft(digits, "0"))
-	if significant > maxDigits(bits) {
+	if significant := len(digits) - leading; significant > maxDigits(bits) {
 		return fmt.Errorf("%d digits do not fit in %d bits", significant, bits)
 	}
 	return nil

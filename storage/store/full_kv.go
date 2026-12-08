@@ -75,14 +75,21 @@ func (s *FullKV) QuickLoad(ctx context.Context, atBlock bstream.BlockRef) error 
 // lets the caller do work (e.g. send the client its session/trace-id and keepalives)
 // during the potentially slow streaming decode instead of before it.
 func (s *FullKV) QuickLoadOpen(ctx context.Context, atBlock bstream.BlockRef) error {
+	return s.quickLoadOpen(ctx, ctx, atBlock)
+}
+
+func (s *FullKV) quickLoadOpen(ctx, waitCtx context.Context, atBlock bstream.BlockRef) error {
 	if s.quickSaveStore == nil {
 		return ErrNoQuickSaveStore
 	}
 
-	filename := atBlock.ID() + ".quicksave"
+	filename := quickSaveFilename(atBlock.ID())
 	s.logger.Debug("loading full store state from temporary file", zap.String("fileName", filename), zap.String("module_hash", s.moduleHash), zap.Uint64("block_num", atBlock.Num()), zap.String("block_id", atBlock.ID()))
 
 	r, err := s.quickSaveStore.OpenObject(ctx, filename)
+	if err != nil {
+		r, err = s.waitForPendingQuickSave(ctx, waitCtx, atBlock.ID(), err)
+	}
 	if err != nil {
 		return fmt.Errorf("opening file %q (in module %q): %w", filename, s.moduleHash, err)
 	}
@@ -142,7 +149,7 @@ func (s *FullKV) QuickSave(ctx context.Context, atBlockHash string) error {
 	s.logger.Info("quicksave: writing temporary store state", zap.Object("store", s))
 
 	store := s.quickSaveStore
-	filename := atBlockHash + ".quicksave"
+	filename := quickSaveFilename(atBlockHash)
 
 	snap, err := s.kvImpl.Snapshot()
 	if err != nil {

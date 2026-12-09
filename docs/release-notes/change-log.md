@@ -9,7 +9,34 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v1.28.0
+
+### CLI
+
+- Fix `substreams build` packing with whichever `substreams` binary is first on `PATH` instead of the one running: the pack step now runs in-process, the same code as `substreams pack`. With two installs, an older one on `PATH` made `build` fail on newer manifest features such as an org-scoped `package.name`. The `substreams gui` build view also re-runs the current executable now, not `substreams` from `PATH`.
+- Allow an organization-scoped `package.name` (`<org>/<name>`, e.g. `sf/uniswap-v4`) in `substreams.yaml`, validated with the same rules as `<org>/<name>@<version>` references: `<org>` is 2 to 39 lowercase letters, digits and single hyphens, `<name>` matches `^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`. Where the package name becomes a file or directory name (`substreams tools unpack`, codegen), `/` becomes `-`; the default `substreams pack` output also turns `_` into `-` as before, so `sf/uniswap-v4` at `v0.2.0` packs to `sf-uniswap-v4-v0.2.0.spkg`.
+
+### Server
+
+- Add `state::delete_key(ord, key_ptr, key_len)` and `state::delete_keys(ord, keys_ptr, keys_len)` WASM host functions, the exact-key counterparts of `delete_prefix`. `delete_key` deletes one key; `delete_keys` deletes many in one call, its payload being each key as a little-endian `u32` length followed by the key bytes. Each deleted key emits the same `DELETE` store delta as `delete_prefix`, and an absent key emits nothing. `delete_prefix` given a full key also deletes every longer key starting with it, and on the default in-memory store backend each call checks every key in the store; an exact delete is a single lookup. Partial store files record the deleted keys in a new `delete_keys` field, which the squash into the full store replays; files without it load as before. Available on the `wasmtime` and `wazero` runtimes (not on the JavaScript/v8 one). A module that imports either function fails to load on older engines. **Deploy tier1, and any remote squasher, no later than tier2**: an older tier1 or squasher merging a partial written by a newer tier2 skips the field, so it would keep the deleted keys in the full store. Rust modules reach them through `substreams-rs` `0.8.1-rc.2` (`StoreDelete::delete_key` / `delete_keys`).
+- Fix `delete_prefix` deletes being dropped from a partial store that tier2 rebuilds from a module's cached outputs: the squash then kept the deleted keys in the full store.
+- Add an idle heartbeat to tier1 client streams: once a request streams linearly (live, or after back-processing), a progress message is sent whenever nothing was sent to the client for 20s (no block, progress or undo), widening to 30s after 1min and 1min after 5min, or `progress_messages_interval_ms` when the client sets it. Streams on chains that finalize in bursts (e.g. `final_blocks_only` on Ethereum PoS, ~6.4min apart) no longer sit silent long enough for a NAT/firewall or load balancer to drop them unnoticed. Applies to dev and production modes.
+- Add `Tier1Config.SubrequestDisappearTimeout`: tier1 considers a tier2 disappeared when it sent nothing on a running job for that long, and sends the job to a tier2 again instead of waiting on it indefinitely. This covers a tier2 that disappears behind a load balancer that keeps the stream open. Zero, the default, waits forever. Counted in the new `substreams_tier1_worker_disappeared_counter` metric.
+- Fix tier1 streams stalling when the merger falls more than 200 blocks behind the chain: the live hub keeps its final blocks from the last merged-blocks file instead of a fixed 200 blocks, up to `Tier1Config.HubMaxKeptFinalBlocks` (`LiveHubConfig.MaxKeptFinalBlocks` for a shared hub, default 20 merged-blocks files worth). While the merger is behind, each tier1 can hold up to that many final blocks in memory, 2000 with 100-block files against 200 before, so lower it on chains with large blocks. `app.HubKeepFinalBlocks` is removed, `app.LiveHubConfig.MergedBlocksStore` is required, and `app.NewLiveHub` now returns an error, which it does when that store is missing.
+- Fix tier1 placing the linear handoff above the last merged-blocks file when the merger is behind, which left tier2 jobs waiting for files that were not written yet.
+- Fix `firecore tools substreams purge` deleting module caches still used by long-running tier1 requests: tier1 now rewrites the `last_used` markers every hour while a request runs, instead of only at its start. `service.WithLastUsedRefreshInterval` changes the interval, and zero or less writes them only at request start.
+- Tier1 and tier2 now send HTTP/2 PINGs on a connection after 30s without reading anything from it, and close it if the PING is not acknowledged within 15s. A connection that dies silently, for example between a load balancer and the pod, now frees its streams in about 45s instead of waiting on TCP timeouts. Before, the HTTP/2 settings were ignored on TLS listeners, and no server PINGs were sent on any listener. The concurrent stream limit per connection stays as it effectively was: 250 on TLS listeners, 1000 on plaintext ones.
+
+### Sink
+
+- Changed: rename the sink flag `--undo-buffer-size` to `--wait-confirmations`, and `SinkerConfig.UndoBufferSize` to `SinkerConfig.WaitConfirmations`. It holds the most recent reversible blocks back from the sink until they are final, or until N newer blocks have arrived, in which case they are assumed final. A reorganization within N blocks is absorbed silently, a deeper one is fatal, and N blocks of latency are added near head. The help text and the sink docs now say so.
+- Deprecated: `--undo-buffer-size` still works as a hidden alias of `--wait-confirmations` and logs a warning when used. Setting both is an error. `SinkerConfig.UndoBufferSize` and `sink.FlagUndoBufferSize` are deprecated as well; `UndoBufferSize` still applies when `WaitConfirmations` is unset.
+
+### Security
+
+- Bump `golang.org/x/crypto` to `v0.58.1-0.20261009181718-2f1f834330b2` to fix GO-2026-5932.
+
+## v1.27.0
 
 ### Docker
 
@@ -19,10 +46,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Server
 
+- Progress messages no longer count a job that just completed twice, once in `processed_blocks` and once in its
+  running job progress, which made backprocessing progress jump ahead.
+- Full KV store files are now saved with their size (`datasize`) in their metadata, so tier1 and tier2 no longer write the metadata back after loading them. They did on every load, which on S3 dstore implements as a copy of the whole file onto itself (adding a version on versioned buckets) and elsewhere as a metadata update. Files saved by earlier versions get their size written once, on their first load. As a result loading a snapshot no longer refreshes its modification time, so `prune-states --minimum-age` counts from when the snapshot was written, as its help describes; use `--truncate-below-block` to keep the snapshots near the head.
 - Log `auth_method`, `auth_jwt_lifetime_bucket`, `auth_jwt_iat` and `auth_jwt_exp` on the `incoming Substreams Blocks request` and `incoming Substreams Estimate request` log lines when the auth plugin provides them (`x-auth-method`, `x-auth-jwt-lifetime-bucket`, `x-auth-jwt-iat`, `x-auth-jwt-exp`). Nothing changes without the plugin.
+- Bump `dstore`: an S3 upload now fails when its reader fails partway instead of storing a truncated object, S3 copies run server-side, and zstd stores accept `compression_config` (level, window, decoder `lowmem` and pool) in the store URL.
+- Bump `bstream`: `Forkable` clamps `LibNum` to the block number to stop permanent stalls, a start block below the hub falls back to merged blocks, and a live stream whose start block is missing starts at the next block.
+- Bump `dsession` to fix two worker counter leaks.
+- Bump `firehose-ethereum/types` for the account abstraction and Optimism post-execution transaction types.
+- Bigdecimal store writes now fail when the value's exponent is above 10,000 or below -10,000 (for example `1e-2000000000`), since such (unrealistic) values could stall the server or exhaust its memory. No on-chain value comes close: the largest `uint256` has an exponent of 77, and `add`, `set_min` and `set_max` already stored anything below 1e-34 as 0, because they truncate values to 34 decimal places.
 
 ### CLI
 
+- `substreams run` and `substreams gui` now offer to authenticate when they would reach a StreamingFast endpoint with no credentials: answering yes runs the `substreams auth` flow, writes `.substreams.env` and continues the run with the selected key. They only ask in an interactive terminal, never when input or output is redirected, for `--plaintext` or for other endpoints, and an authentication failure in `substreams run` now ends with how to authenticate.
 - `substreams auth` now writes the selected API key to `.substreams.env` as `SUBSTREAMS_API_KEY` instead of exchanging it for a JWT, which expired and was never refreshed. `substreams auth --paste` now only accepts an API key (a JWT is rejected; export `SUBSTREAMS_API_TOKEN` yourself for advanced use).
 - Add an [Authentication Reference](../references/authentication.md) (API key vs short-lived JWT) and a guide to [migrate from `SUBSTREAMS_API_TOKEN` to `SUBSTREAMS_API_KEY`](../references/migrating-to-api-key.md).
 - `substreams registry publish` no longer logs the registry API key at debug level.
@@ -30,6 +66,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Sink
 
+- Sinks and `substreams run` no longer report backprocessing as finished while jobs are still running or tier1 is
+  still squashing stores. Backprocessing now counts as finished when the first block at or past the linear handoff
+  arrives, or when the stream reaches its stop block. The `substreams_sink_backprocessing_completion` gauge follows
+  the same rule; it used to be set on the first data block, which in production mode arrives while jobs are still
+  running.
+- SQL sink (DatabaseChanges): `--batch-row-flush-interval=0` now turns the row interval off, as its help says, leaving
+  `--batch-block-flush-interval` to decide. It used to flush after every block that had any row. Both set to 0 is
+  refused at startup, as the sink would not flush while catching up. `--live-block-flush-interval=0` is now refused
+  too, as it can leave the sink without any flush near the chain head.
 - SQL sink (PostgreSQL): DSN values with characters like `/` or a space now reach the database as given. They were URL
   encoded into a connection string that doesn't decode them, so `sslrootcert=/etc/ssl/ca.pem` or
   `timezone=Europe/London` were wrong, and a password with a space made the DSN fail to parse.

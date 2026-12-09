@@ -138,7 +138,7 @@ func squashThroughputPipelined(t *testing.T, objStore dstore.Store, segments, ch
 func TestSquashPipeliningThroughput(t *testing.T) {
 	const (
 		segments       = 12
-		chunkBytes     = 1 << 20 // 1 MiB of new data per segment -> ~12 MiB full store by the end
+		chunkBytes     = 1 << 20  // 1 MiB of new data per segment -> ~12 MiB full store by the end
 		bytesPerSecond = 24 << 20 // simulated upload bandwidth: 24 MiB/s
 	)
 

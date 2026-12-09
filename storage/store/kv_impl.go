@@ -56,6 +56,12 @@ type KVImpl interface {
 	// For memory backends it is equivalent to calling Set() in a loop.
 	BatchSet(kv map[string][]byte) error
 
+	// BatchDelete removes multiple keys in a single operation and returns the
+	// value length of each key it removed; keys not found are omitted. For mmap
+	// backends this commits a single transaction per batch instead of the read
+	// and write transactions of a Get and a Delete per key.
+	BatchDelete(keys []string) (map[string]int, error)
+
 	// GetMany retrieves multiple keys in a single operation.
 	// For mmap backends this uses a single read transaction, avoiding the per-call
 	// transaction overhead of calling Get() in a loop.

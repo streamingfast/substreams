@@ -22,6 +22,7 @@ func (p *VTproto) Unmarshal(in []byte) (*StoreData, uint64, error) {
 	return &StoreData{
 		Kv:             stateData.GetKv(),
 		DeletePrefixes: stateData.GetDeletePrefixes(),
+		DeleteKeys:     stateData.GetDeleteKeys(),
 	}, dataSize, nil
 }
 
@@ -36,6 +37,7 @@ func (p *VTproto) UnmarshalStreamFast(reader io.Reader, estimatedSize int64) (*S
 	return &StoreData{
 		Kv:             stateData.GetKv(),
 		DeletePrefixes: stateData.GetDeletePrefixes(),
+		DeleteKeys:     stateData.GetDeleteKeys(),
 	}, dataSize, nil
 }
 
@@ -60,6 +62,7 @@ func (p *VTproto) UnmarshalStream(reader io.Reader, estimatedSize int64) (*Store
 	return &StoreData{
 		Kv:             stateData.GetKv(),
 		DeletePrefixes: stateData.GetDeletePrefixes(),
+		DeleteKeys:     stateData.GetDeleteKeys(),
 	}, dataSize, nil
 }
 
@@ -67,6 +70,7 @@ func (p *VTproto) Marshal(data *StoreData) ([]byte, error) {
 	stateData := &pbstore.StoreData{
 		Kv:             data.Kv,
 		DeletePrefixes: data.DeletePrefixes,
+		DeleteKeys:     data.DeleteKeys,
 	}
 
 	return stateData.MarshalVT()
@@ -260,9 +264,9 @@ func (p *VTproto) UnmarshalIter(reader io.Reader, estimatedSize int64) iter.Seq2
 					return
 				}
 
-			case 2: // delete_prefixes — emit as trailer at end, collect for now
+			case 2, 3: // delete_prefixes and delete_keys — emit as trailer at end, collect for now
 				if wireType != 2 {
-					yield(StoreDataEntry{}, fmt.Errorf("proto: wrong wireType = %d for field DeletePrefixes", wireType))
+					yield(StoreDataEntry{}, fmt.Errorf("proto: wrong wireType = %d for field %d", wireType, fieldNum))
 					return
 				}
 				slen, err := readVarint()
@@ -275,8 +279,14 @@ func (p *VTproto) UnmarshalIter(reader io.Reader, estimatedSize int64) iter.Seq2
 					yield(StoreDataEntry{}, err)
 					return
 				}
-				prefix := string(data)
-				if !yield(StoreDataEntry{sdt: &StoreDataTrailer{DeletePrefixes: []string{prefix}}}, nil) {
+				var trailer StoreDataTrailer
+				switch fieldNum {
+				case 2:
+					trailer.DeletePrefixes = []string{string(data)}
+				case 3:
+					trailer.DeleteKeys = []string{string(data)}
+				}
+				if !yield(StoreDataEntry{sdt: &trailer}, nil) {
 					return
 				}
 
@@ -300,8 +310,8 @@ func (p *VTproto) UnmarshalIter(reader io.Reader, estimatedSize int64) iter.Seq2
 // store.
 // IMPORTANT: The caller MUST call Close() on the returned ReadCloser — it
 // closes the underlying snapshot, releasing its resources (locks, transactions).
-func (p *VTproto) MarshalStreamSnapshot(snap KVSnapshotIter, deletePrefixes []string) io.ReadCloser {
-	return &lazySnapshotMarshaler{snap: snap, deletePrefixes: deletePrefixes}
+func (p *VTproto) MarshalStreamSnapshot(snap KVSnapshotIter, deletePrefixes, deleteKeys []string) io.ReadCloser {
+	return &lazySnapshotMarshaler{snap: snap, deletePrefixes: deletePrefixes, deleteKeys: deleteKeys}
 }
 
 // lazySnapshotMarshaler streams the protobuf wire format from a pull-based
@@ -311,9 +321,11 @@ func (p *VTproto) MarshalStreamSnapshot(snap KVSnapshotIter, deletePrefixes []st
 type lazySnapshotMarshaler struct {
 	snap           KVSnapshotIter
 	deletePrefixes []string
+	deleteKeys     []string
 
 	kvDone    bool // snapshot exhausted, move on to delete prefixes
 	prefixIdx int  // index of the next delete-prefix to encode
+	keyIdx    int  // index of the next delete-key to encode
 
 	entry     []byte // current encoded entry awaiting readout (reused across entries)
 	entryPos  int    // read position within entry
@@ -323,7 +335,8 @@ type lazySnapshotMarshaler struct {
 }
 
 // encodeNextEntry pulls the next KV entry from the snapshot (then delete
-// prefixes) and serializes it into l.entry, reusing its backing array.
+// prefixes, then delete keys) and serializes it into l.entry, reusing its
+// backing array.
 // Returns false once everything has been encoded.
 func (l *lazySnapshotMarshaler) encodeNextEntry() (bool, error) {
 	l.entry = l.entry[:0]
@@ -345,6 +358,13 @@ func (l *lazySnapshotMarshaler) encodeNextEntry() (bool, error) {
 		prefix := l.deletePrefixes[l.prefixIdx]
 		l.prefixIdx++
 		l.entry = l.enc.appendDeletePrefixField(l.entry, prefix, l.varintBuf[:])
+		return true, nil
+	}
+
+	if l.keyIdx < len(l.deleteKeys) {
+		key := l.deleteKeys[l.keyIdx]
+		l.keyIdx++
+		l.entry = l.enc.appendDeleteKeyField(l.entry, key, l.varintBuf[:])
 		return true, nil
 	}
 
@@ -418,6 +438,13 @@ func (p *VTproto) MarshalStreamUnsorted(data *StoreData) io.ReadCloser {
 				return
 			}
 		}
+		for _, key := range data.DeleteKeys {
+			entry = enc.appendDeleteKeyField(entry[:0], key, varintBuf[:])
+			if _, err := bw.Write(entry); err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+		}
 		pw.CloseWithError(bw.Flush())
 	}()
 	return pr
@@ -432,9 +459,11 @@ type fastStreamingMarshaler struct {
 	kv             map[string][]byte
 	sortedKeys     []string // stable iteration order for KV entries
 	deletePrefixes []string
+	deleteKeys     []string
 
-	keyIdx    int // index of the next KV entry to encode
-	prefixIdx int // index of the next delete-prefix to encode
+	keyIdx       int // index of the next KV entry to encode
+	prefixIdx    int // index of the next delete-prefix to encode
+	deleteKeyIdx int // index of the next delete-key to encode
 
 	entry     []byte // current encoded entry awaiting readout (reused across entries)
 	entryPos  int    // read position within entry
@@ -446,13 +475,14 @@ func newFastStreamingMarshaler(data *StoreData, _ int64) *fastStreamingMarshaler
 	f := &fastStreamingMarshaler{
 		kv:             data.Kv,
 		deletePrefixes: data.DeletePrefixes,
+		deleteKeys:     data.DeleteKeys,
 	}
 	f.sortedKeys = f.getSortedKeys(data.Kv)
 	return f
 }
 
-// encodeNextEntry serializes the next KV entry (then delete prefixes) into
-// f.entry, reusing its backing array. Returns false once everything has been
+// encodeNextEntry serializes the next KV entry (then delete prefixes, then
+// delete keys) into f.entry, reusing its backing array. Returns false once everything has been
 // encoded.
 func (f *fastStreamingMarshaler) encodeNextEntry() bool {
 	f.entry = f.entry[:0]
@@ -469,6 +499,13 @@ func (f *fastStreamingMarshaler) encodeNextEntry() bool {
 		prefix := f.deletePrefixes[f.prefixIdx]
 		f.prefixIdx++
 		f.entry = f.appendDeletePrefixField(f.entry, prefix, f.varintBuf[:])
+		return true
+	}
+
+	if f.deleteKeyIdx < len(f.deleteKeys) {
+		key := f.deleteKeys[f.deleteKeyIdx]
+		f.deleteKeyIdx++
+		f.entry = f.appendDeleteKeyField(f.entry, key, f.varintBuf[:])
 		return true
 	}
 
@@ -562,6 +599,13 @@ func (f *fastStreamingMarshaler) appendDeletePrefixField(buf []byte, prefix stri
 	return append(buf, prefix...)
 }
 
+// appendDeleteKeyField appends a delete key field to the buffer
+func (f *fastStreamingMarshaler) appendDeleteKeyField(buf []byte, key string, varintBuf []byte) []byte {
+	buf = appendVarint(buf, 3<<3|2, varintBuf)
+	buf = appendVarint(buf, uint64(len(key)), varintBuf)
+	return append(buf, key...)
+}
+
 func (f *fastStreamingMarshaler) Read(p []byte) (n int, err error) {
 	if f.closed {
 		return 0, io.EOF
@@ -637,6 +681,17 @@ func varintSize(x uint64) int {
 // speed with a few optimizations. This function is a 98% copy of the function in
 // ./pb/store_vtproto.pb.go
 // we've added byte counter too
+// appendDeleteEntry appends a delete_prefixes (field 2) or delete_keys (field 3)
+// entry to m.
+func appendDeleteEntry(m *pbstore.StoreData, fieldNum int32, value string) {
+	switch fieldNum {
+	case 2:
+		m.DeletePrefixes = append(m.DeletePrefixes, value)
+	case 3:
+		m.DeleteKeys = append(m.DeleteKeys, value)
+	}
+}
+
 func unmarshalVT(m *pbstore.StoreData, dAtA []byte) (dataSize uint64, err error) {
 	l := len(dAtA)
 	iNdEx := 0
@@ -803,9 +858,9 @@ func unmarshalVT(m *pbstore.StoreData, dAtA []byte) (dataSize uint64, err error)
 			m.Kv[mapkey] = mapvalue
 			dataSize += uint64(len(mapkey) + len(mapvalue))
 			iNdEx = postIndex
-		case 2:
+		case 2, 3: // delete_prefixes and delete_keys
 			if wireType != 2 {
-				return 0, fmt.Errorf("proto: wrong wireType = %d for field DeletePrefixes", wireType)
+				return 0, fmt.Errorf("proto: wrong wireType = %d for field %d", wireType, fieldNum)
 			}
 			var stringLen uint64
 			for shift := uint(0); ; shift += 7 {
@@ -836,7 +891,7 @@ func unmarshalVT(m *pbstore.StoreData, dAtA []byte) (dataSize uint64, err error)
 
 			// @julien do not waste time allocating here
 			//m.DeletePrefixes = append(m.DeletePrefixes, string(dAtA[iNdEx:postIndex]))
-			m.DeletePrefixes = append(m.DeletePrefixes, unsafeGetString(dAtA[iNdEx:postIndex]))
+			appendDeleteEntry(m, fieldNum, unsafeGetString(dAtA[iNdEx:postIndex]))
 			iNdEx = postIndex
 		default:
 			iNdEx = preIndex
@@ -1102,9 +1157,9 @@ func unmarshalVTStreamFast(m *pbstore.StoreData, reader io.Reader, estimatedSize
 			m.Kv[mapkey] = mapvalue
 			dataSize += uint64(len(mapkey) + len(mapvalue))
 
-		case 2: // delete_prefixes field
+		case 2, 3: // delete_prefixes and delete_keys
 			if wireType != 2 {
-				return 0, fmt.Errorf("proto: wrong wireType = %d for field DeletePrefixes", wireType)
+				return 0, fmt.Errorf("proto: wrong wireType = %d for field %d", wireType, fieldNum)
 			}
 
 			stringLen, err := readVarint()
@@ -1121,7 +1176,7 @@ func unmarshalVTStreamFast(m *pbstore.StoreData, reader io.Reader, estimatedSize
 			prefixCopy := make([]byte, len(stringData))
 			copy(prefixCopy, stringData)
 			// @julien do not waste time allocating here
-			m.DeletePrefixes = append(m.DeletePrefixes, unsafeGetString(prefixCopy))
+			appendDeleteEntry(m, fieldNum, unsafeGetString(prefixCopy))
 
 		default:
 			if err := skipFieldFromBufferedReader(br, wireType); err != nil {
@@ -1338,9 +1393,9 @@ func unmarshalVTStream(m *pbstore.StoreData, reader io.Reader) (dataSize uint64,
 			m.Kv[mapkey] = mapvalue
 			dataSize += uint64(len(mapkey) + len(mapvalue))
 
-		case 2: // delete_prefixes field
+		case 2, 3: // delete_prefixes and delete_keys
 			if wireType != 2 {
-				return 0, fmt.Errorf("proto: wrong wireType = %d for field DeletePrefixes", wireType)
+				return 0, fmt.Errorf("proto: wrong wireType = %d for field %d", wireType, fieldNum)
 			}
 
 			// Read string length
@@ -1359,7 +1414,7 @@ func unmarshalVTStream(m *pbstore.StoreData, reader io.Reader) (dataSize uint64,
 			prefixCopy := make([]byte, len(stringData))
 			copy(prefixCopy, stringData)
 			// @julien do not waste time allocating here
-			m.DeletePrefixes = append(m.DeletePrefixes, unsafeGetString(prefixCopy))
+			appendDeleteEntry(m, fieldNum, unsafeGetString(prefixCopy))
 
 		default:
 			// Skip unknown field using buffered reader

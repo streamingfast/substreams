@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"strconv"
 	"time"
 
@@ -17,6 +18,9 @@ import (
 )
 
 var _ Store = (*FullKV)(nil)
+
+// NotLoadedFilename is what Filename returns for a full KV that was not loaded from a file.
+const NotLoadedFilename = "N/A"
 
 type FullKV struct {
 	*baseStore
@@ -49,7 +53,8 @@ func (s *FullKV) DerivePartialStore(initialBlock uint64) *PartialKV {
 	return &PartialKV{
 		baseStore:    b,
 		initialBlock: initialBlock,
-		seen:         make(map[string]bool),
+		seenPrefixes: make(map[string]bool),
+		seenKeys:     make(map[string]bool),
 	}
 }
 
@@ -143,7 +148,7 @@ func (s *FullKV) QuickSave(ctx context.Context, atBlockHash string) error {
 	if err != nil {
 		return fmt.Errorf("snapshotting store %q: %w", s.name, err)
 	}
-	reader := s.marshaller.MarshalStreamSnapshot(snap, nil)
+	reader := s.marshaller.MarshalStreamSnapshot(snap, nil, nil)
 
 	fw := &fileWriter{
 		store:    store,
@@ -171,10 +176,25 @@ func (s *FullKV) Delete(ctx context.Context, file *FileInfo) error {
 	return nil
 }
 
-func (s *FullKV) Load(ctx context.Context, file *FileInfo) error {
+// fullKVLoadAttempts bounds the reads of a snapshot before a stream error is reported as
+// ErrInvalidFullKVFile: a dropped connection fails once, a corrupt file fails every time.
+const fullKVLoadAttempts = 2
+
+func (s *FullKV) Load(ctx context.Context, file *FileInfo) (err error) {
 	s.loadedFrom = file.Filename
 	s.logger.Debug("loading full store state from file", zap.String("fileName", file.Filename))
 
+	for attempt := 1; attempt <= fullKVLoadAttempts; attempt++ {
+		err = s.load(ctx, file)
+		if !errors.Is(err, ErrInvalidFullKVFile) {
+			return err
+		}
+		s.logger.Warn("cannot read full store state", zap.String("fileName", file.Filename), zap.Int("attempt", attempt), zap.Error(err))
+	}
+	return err
+}
+
+func (s *FullKV) load(ctx context.Context, file *FileInfo) error {
 	reader, err := loadStoreStream(ctx, s.objStore, file.Filename)
 	if err != nil {
 		if errors.Is(err, dstore.ErrNotFound) {
@@ -231,12 +251,16 @@ func (s *FullKV) Save(endBoundaryBlock uint64) (*FileInfo, *fileWriter, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("snapshotting store %q: %w", s.name, err)
 	}
-	reader := s.marshaller.MarshalStreamSnapshot(snap, nil)
+	reader := s.marshaller.MarshalStreamSnapshot(snap, nil, nil)
 
+	// The size is written with the file, so that loading it never has to write its metadata
+	// (see SetDataSizeDetached). It is the size of what is serialized as long as the store is
+	// not written to during Save, which its callers ensure.
 	fw := &fileWriter{
-		store:    s.objStore,
-		filename: file.Filename,
-		reader:   reader,
+		store:             s.objStore,
+		filename:          file.Filename,
+		reader:            reader,
+		metadataKeyValues: []string{"datasize", strconv.FormatUint(s.SizeBytes(), 10)},
 	}
 
 	s.logger.Debug("saving store",
@@ -262,7 +286,16 @@ func (s *FullKV) SaveRetryable(endBoundaryBlock uint64) (*FileInfo, *retryableSa
 		return nil, nil, fmt.Errorf("snapshotting store %q: %w", s.name, err)
 	}
 
-	return file, &retryableSave{store: s.objStore, filename: file.Filename, marshaller: s.marshaller, snap: snap}, nil
+	// Like Save, the size is written with the file (see SetDataSizeDetached). It is read right
+	// after the snapshot and before the caller resumes merging into the store, so it is the size
+	// of what the snapshot serializes even though the upload runs concurrently with later merges.
+	return file, &retryableSave{
+		store:             s.objStore,
+		filename:          file.Filename,
+		marshaller:        s.marshaller,
+		snap:              snap,
+		metadataKeyValues: []string{"datasize", strconv.FormatUint(s.SizeBytes(), 10)},
+	}, nil
 }
 
 func (s *FullKV) Filename() string {
@@ -290,13 +323,40 @@ func SetMetadataDetached(metaStore dstore.Store, filename, storeName string, met
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), setMetadataTimeout)
 		defer cancel()
-		if err := metaStore.SetMetadata(ctx, filename, metadata); err != nil {
-			logger.Warn("failed to set metadata on store",
-				zap.String("store_name", storeName),
-				zap.String("filename", filename),
-				zap.Error(err))
-		}
+		setMetadata(ctx, metaStore, filename, storeName, metadata, logger)
 	}()
+}
+
+// setMetadata writes metadata and logs a failure, except on stores that have no metadata
+// (local disk), where it fails on every call.
+func setMetadata(ctx context.Context, metaStore dstore.Store, filename, storeName string, metadata map[string]string, logger *zap.Logger) {
+	err := metaStore.SetMetadata(ctx, filename, metadata)
+	if err == nil || errors.Is(err, dstore.ErrMetadataNotSupported) {
+		return
+	}
+	logger.Warn("failed to set metadata on store",
+		zap.String("store_name", storeName),
+		zap.String("filename", filename),
+		zap.Error(err))
+}
+
+// SetDataSizeDetached records the size of a loaded full KV file in its metadata, through
+// SetMetadataDetached, unless the metadata read before the load already holds that size. Files
+// are saved with their size (see Save), so this only writes for files saved before that, or
+// whose saved size is not the one they load with, once each: on S3 dstore implements a
+// metadata write as a copy of the whole object onto itself.
+func SetDataSizeDetached(metaStore dstore.Store, filename, storeName string, metadata map[string]string, size uint64, logger *zap.Logger) {
+	dataSize := strconv.FormatUint(size, 10)
+	if filename == NotLoadedFilename || metadata["datasize"] == dataSize {
+		return // no file: a store starting at its initial block is not loaded from one
+	}
+
+	out := maps.Clone(metadata)
+	if out == nil {
+		out = make(map[string]string, 1)
+	}
+	out["datasize"] = dataSize
+	SetMetadataDetached(metaStore, filename, storeName, out, logger)
 }
 
 func (s *FullKV) GetSize(ctx context.Context, filename string) (compressedSize uint64, uncompressedSize *uint64, metadata map[string]string, err error) {

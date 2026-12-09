@@ -73,7 +73,7 @@ type Sinker struct {
 }
 
 // LastReceivedCursor returns, from the completion handler on, the cursor of the last block or undo
-// signal the stream delivered. With an undo buffer it can be ahead of the cursor given to the handler.
+// signal the stream delivered. With a confirmation buffer it can be ahead of the cursor given to the handler.
 func (s *Sinker) LastReceivedCursor() *Cursor {
 	return s.lastReceivedCursor
 }
@@ -191,13 +191,18 @@ func NewFromConfig(
 		runDone:      make(chan struct{}),
 	}
 
+	waitConfirmations, err := config.effectiveWaitConfirmations()
+	if err != nil {
+		return nil, err
+	}
+
 	// Set up buffer unless final blocks only is configured
-	if config.UndoBufferSize > 0 && !config.FinalBlocksOnly {
-		s.buffer = newBlockDataBuffer(config.UndoBufferSize)
+	if waitConfirmations > 0 && !config.FinalBlocksOnly {
+		s.buffer = newBlockDataBuffer(waitConfirmations)
 	}
 
 	if s.FinalBlocksOnly && s.buffer != nil {
-		s.Logger.Debug("discarding undo buffer since final blocks only requested")
+		s.Logger.Debug("discarding wait confirmations buffer since final blocks only requested")
 		s.buffer = nil
 	}
 
@@ -394,7 +399,7 @@ func (s *Sinker) Run(ctx context.Context, cursor *Cursor, handler SinkerHandler)
 		if v, ok := handler.(SinkerCompletionHandler); ok {
 			s.Logger.Info("substreams handler has completion callback defined, calling it")
 
-			// The handler gets the cursor of the last block it accepted: with an undo buffer, the
+			// The handler gets the cursor of the last block it accepted: with a confirmation buffer, the
 			// stream's cursor is ahead of the blocks still in the buffer.
 			if err := v.HandleBlockRangeCompletion(ctx, s.lastHandledCursor); err != nil {
 				s.endRun(fmt.Errorf("sinker completion handler error: %w", err))
@@ -522,6 +527,7 @@ func (s *Sinker) run(ctx context.Context, cursor *Cursor, handler SinkerHandler)
 				// number that is no in the chain meaning we will receive `io.EOF` but the last seen block before
 				// it is not our block number, we must have confidence in the Substreams provider to respect the
 				// protocol
+				s.stats.RecordStreamEnd()
 				return activeCursor, nil
 			}
 
@@ -557,7 +563,7 @@ func (s *Sinker) run(ctx context.Context, cursor *Cursor, handler SinkerHandler)
 	}
 }
 
-// When an undo buffer is used, we most finished +N block later than real
+// When a confirmation buffer is used, we most finished +N block later than real
 // stop block to ensure we accumulate enough blocks to assert "finality".
 func (s *Sinker) adjustedEndBlock() (endBlock uint64) {
 	if s.SinkerConfig.StopBlock == 0 {
@@ -978,7 +984,6 @@ func (s *Sinker) processBlockScopedData(
 	HeadBlockTimeDrift.SetBlockTime(data.Clock.Timestamp.AsTime())
 	DataMessageCount.Inc()
 	ServerEgressBytes.AddInt(proto.Size(data))
-	BackprocessingCompletion.SetUint64(1)
 
 	cursor, err := NewCursor(data.Cursor)
 	if err != nil {

@@ -50,6 +50,11 @@ func (b *baseStore) Merge(kvPartialStore *PartialKV) error {
 		return fmt.Errorf("incompatible value types: cannot merge %q and %q", b.valueType, kvPartialStore.valueType)
 	}
 
+	// Deletes go before the partial's values, so a key deleted then written
+	// again in the segment ends with the segment's value. A prefix delete goes
+	// through Flush, as it needs deletePrefix's Scan to find its keys; the
+	// deltas Flush builds are dropped by mergeBatched's Reset, since a merge
+	// emits none. Keys need no lookup and are deleted in batches instead.
 	partialKvTime := time.Now()
 	for _, prefix := range kvPartialStore.DeletedPrefixes {
 		b.DeletePrefix(kvPartialStore.lastOrdinal, prefix)
@@ -57,11 +62,32 @@ func (b *baseStore) Merge(kvPartialStore *PartialKV) error {
 	if err := b.Flush(); err != nil {
 		return err
 	}
-	if len(kvPartialStore.DeletedPrefixes) > 0 {
-		b.logger.Debug("merging: applied delete prefixes", zap.Duration("duration", time.Since(partialKvTime)))
+	if err := b.mergeDeletedKeys(kvPartialStore.DeletedKeys); err != nil {
+		return err
+	}
+	if len(kvPartialStore.DeletedPrefixes) > 0 || len(kvPartialStore.DeletedKeys) > 0 {
+		b.logger.Debug("merging: applied delete prefixes and keys", zap.Duration("duration", time.Since(partialKvTime)))
 	}
 
 	return b.mergeBatched(kvPartialStore)
+}
+
+// mergeDeletedKeys deletes the keys a partial deleted from the full store in
+// batches, as mergeBatched does for its writes, instead of the Get and Delete
+// per key, each its own transaction on the mmap backend, of going through Flush.
+func (b *baseStore) mergeDeletedKeys(keys []string) error {
+	if len(keys) == 0 {
+		return nil
+	}
+
+	deleted, err := b.kvImpl.BatchDelete(keys)
+	if err != nil {
+		return fmt.Errorf("deleting keys from full store: %w", err)
+	}
+	for key, size := range deleted {
+		b.totalSizeBytes -= uint64(size + len(key))
+	}
+	return nil
 }
 
 // mergeBatched is the optimized Merge path.

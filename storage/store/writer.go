@@ -13,11 +13,14 @@ type fileWriter struct {
 	store    dstore.Store
 	filename string
 	reader   io.ReadCloser
+
+	// metadataKeyValues is written with the file, as key-value pairs.
+	metadataKeyValues []string
 }
 
 func (f *fileWriter) Write(ctx context.Context) error {
 	defer f.reader.Close()
-	return saveStoreStream(ctx, f.store, f.filename, f.reader)
+	return saveStoreStream(ctx, f.store, f.filename, f.reader, f.metadataKeyValues...)
 }
 
 // retryableSave is Save's writer for a caller that may retry. fileWriter's reader is a
@@ -35,14 +38,18 @@ type retryableSave struct {
 	marshaller     marshaller.StreamMarshaller
 	snap           marshaller.KVSnapshotIter
 	deletePrefixes []string
+
+	// metadataKeyValues is written with the file, as key-value pairs. Captured at snapshot
+	// time, so it describes the snapshot, not the store the next merge has since mutated.
+	metadataKeyValues []string
 }
 
 func (w *retryableSave) Write(ctx context.Context) error {
 	if err := w.snap.Reset(); err != nil {
 		return fmt.Errorf("rewinding snapshot for retry: %w", err)
 	}
-	reader := w.marshaller.MarshalStreamSnapshot(w.snap, w.deletePrefixes)
-	return saveStoreStream(ctx, w.store, w.filename, reader)
+	reader := w.marshaller.MarshalStreamSnapshot(w.snap, w.deletePrefixes, nil)
+	return saveStoreStream(ctx, w.store, w.filename, reader, w.metadataKeyValues...)
 }
 
 func (w *retryableSave) Close() error {

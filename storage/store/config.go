@@ -179,7 +179,7 @@ func (c *Config) ModuleInitialBlock() uint64 {
 }
 
 func (c *Config) NewFullKV(logger *zap.Logger) *FullKV {
-	return &FullKV{baseStore: c.newBaseStore(logger), loadedFrom: "N/A"}
+	return &FullKV{baseStore: c.newBaseStore(logger), loadedFrom: NotLoadedFilename}
 }
 
 // squasherMaxInFlightSnapshots is the memory backend's MaxInFlightSnapshots for a
@@ -227,7 +227,8 @@ func (c *Config) NewPartialKV(initialBlock uint64, logger *zap.Logger) *PartialK
 	return &PartialKV{
 		baseStore:    c.newBaseStoreWithBackend(logger, &MemoryBackendConfig{}),
 		initialBlock: initialBlock,
-		seen:         make(map[string]bool),
+		seenPrefixes: make(map[string]bool),
+		seenKeys:     make(map[string]bool),
 	}
 }
 

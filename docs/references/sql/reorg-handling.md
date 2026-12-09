@@ -10,7 +10,7 @@ The sink implements different re-org handling strategies depending on the mode t
 
 - **Database Changes Mode** (`db_out` modules) - Tracks individual operations in a history table
 - **Relational Mappings Mode** (from Protobuf directly) - _Documentation to come soon_
-- **Delayed block signalling** (`undo-buffer` flags) - _Documentation to come soon_
+- **Delayed block signalling** (`--wait-confirmations` flag) - _Documentation to come soon_
 
 This document currently focuses on the **Database Changes Mode** implementation.
 
@@ -174,6 +174,6 @@ This cleanup happens automatically during normal operation to prevent unbounded 
 
 **Missing primary key error**: Ensure all tables have primary keys defined and that substreams output matches the schema.
 
-**Performance issues**: Consider adjusting flush intervals or using undo-buffer-size for high-throughput scenarios.
+**Performance issues**: Consider adjusting flush intervals or using wait-confirmations for high-throughput scenarios.
 
 **History table growth**: Monitor cleanup operations and finality progression to ensure proper pruning.

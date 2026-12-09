@@ -32,6 +32,8 @@ type Stats struct {
 	session      *pbsubstreamsrpc.SessionInit
 	progress     *pbsubstreamsrpc.ModulesProgress
 	progressRate *backprocessing.RateWindow
+	// Once set, only a new session clears it.
+	backprocessingDone bool
 }
 
 func newStats(logger *zap.Logger) *Stats {
@@ -50,6 +52,33 @@ func newStats(logger *zap.Logger) *Stats {
 
 func (s *Stats) RecordBlock(block bstream.BlockRef) {
 	s.lastBlock = block
+
+	s.progressLock.Lock()
+	defer s.progressLock.Unlock()
+
+	if !s.backprocessingDone && backprocessing.Finished(s.session, block.Num()) {
+		s.setBackprocessingDone(true)
+	}
+}
+
+// RecordStreamEnd marks backprocessing as over when the stream reached its stop block, which
+// happens before the linear handoff on a range that is entirely backprocessed.
+func (s *Stats) RecordStreamEnd() {
+	s.progressLock.Lock()
+	defer s.progressLock.Unlock()
+
+	s.setBackprocessingDone(true)
+}
+
+// setBackprocessingDone keeps the BackprocessingCompletion gauge in step with the logs. The
+// caller must hold progressLock.
+func (s *Stats) setBackprocessingDone(done bool) {
+	s.backprocessingDone = done
+	if done {
+		BackprocessingCompletion.SetUint64(1)
+	} else {
+		BackprocessingCompletion.SetUint64(0)
+	}
 }
 
 // RecordSession starts tracking backprocessing progress for a new session, discarding what the
@@ -61,6 +90,7 @@ func (s *Stats) RecordSession(session *pbsubstreamsrpc.SessionInit) {
 	s.session = session
 	s.progress = nil
 	s.progressRate.Reset()
+	s.setBackprocessingDone(backprocessing.Total(session) == 0)
 }
 
 func (s *Stats) RecordProgress(progress *pbsubstreamsrpc.ModulesProgress) {
@@ -168,7 +198,7 @@ func (s *Stats) backprocessingProgress() (backprocessingProgress, bool) {
 
 	// Nothing left to backprocess: the object would only restate the same totals until the
 	// stream ends, which is forever for sinks that never become live.
-	if total := backprocessing.Total(s.session); total == 0 || backprocessing.Done(s.progress) >= total {
+	if backprocessing.Total(s.session) == 0 || s.backprocessingDone {
 		return backprocessingProgress{}, false
 	}
 
@@ -193,12 +223,12 @@ type backprocessingProgress struct {
 
 func (p backprocessingProgress) MarshalLogObject(enc zapcore.ObjectEncoder) error {
 	total := backprocessing.Total(p.session)
-	done := backprocessing.Done(p.progress)
+	done := min(backprocessing.Done(p.progress), total)
 	enc.AddFloat64("pct", roundPct(100*float64(done)/float64(total)))
 
 	if p.hasRate {
 		enc.AddString("rate", formatx.Rate(p.rate, "blk"))
-		if eta, ok := backprocessing.ETA(total-done, p.rate, p.span); ok {
+		if eta, ok := backprocessing.ETA(total-done, p.rate, p.span); ok && done < total {
 			enc.AddString("eta", formatx.Duration(eta))
 		}
 	}

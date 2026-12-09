@@ -178,6 +178,16 @@ func WithLiveBackFillerFinalBlockDelay(delay uint64) Option {
 	}
 }
 
+// WithLastUsedRefreshInterval sets how often a running tier1 request rewrites the
+// last_used markers of its modules (default 1h). A value <= 0 writes them only at request start.
+func WithLastUsedRefreshInterval(d time.Duration) Option {
+	return func(a anyTierService) {
+		if s, ok := a.(*Tier1Service); ok {
+			s.lastUsedRefreshInterval = d
+		}
+	}
+}
+
 // WithMaxRequestDuration gracefully ends a tier1 request once it has run for
 // the given duration, quick-saving its stores so the client resumes quickly
 // on reconnection. Zero disables the limit.
@@ -185,6 +195,17 @@ func WithMaxRequestDuration(d time.Duration) Option {
 	return func(a anyTierService) {
 		if s, ok := a.(*Tier1Service); ok {
 			s.maxRequestDuration = d
+		}
+	}
+}
+
+// WithSubrequestDisappearTimeout makes tier1 consider a tier2 disappeared when it sent nothing
+// on a running job for the given duration, and send the job again. A tier2 reports on a job every 10
+// seconds, so keep it well above that. Zero waits forever.
+func WithSubrequestDisappearTimeout(d time.Duration) Option {
+	return func(a anyTierService) {
+		if s, ok := a.(*Tier1Service); ok {
+			s.workerPoolFactory.DisappearTimeout = d
 		}
 	}
 }

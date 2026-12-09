@@ -511,6 +511,63 @@ func TestStoreDeletePrefix(t *testing.T) {
 	require.NoError(t, run.Run(t, "test_store_delete_prefix"))
 }
 
+func TestStoreDeleteKey(t *testing.T) {
+	for _, runtime := range []string{"wasmtime", "wazero"} {
+		t.Run(runtime, func(t *testing.T) {
+			t.Setenv("SUBSTREAMS_WASM_RUNTIME", runtime)
+
+			// Blocks before 30 go through tier2 partials squashed into the full
+			// store, the rest are processed live.
+			run := newTestRun(t, 30, 40, 42, 0, "assert_test_store_delete_key", "./testdata/simple_substreams/substreams-test-v0.1.0.spkg")
+			run.BlockProcessedCallback = func(ctx *execContext) {
+				if ctx.block.Number == 40 {
+					s, storeFound := ctx.stores.Get("test_store_delete_key")
+					require.True(t, storeFound)
+					// key:40, key:1..40:child, batch:40:a, batch:40:b, revive, once
+					require.Equal(t, uint64(45), s.Length())
+				}
+			}
+
+			require.NoError(t, run.Run(t, "assert_test_store_delete_key"))
+		})
+	}
+}
+
+// TestStoreDeleteKey_RebuiltFromCachedOutputs removes the full stores past the
+// first segment and keeps the module's cached outputs, so tier2 rebuilds the
+// partials from those outputs instead of running the module: the deletes they
+// hold must still reach the full store through the squash.
+func TestStoreDeleteKey_RebuiltFromCachedOutputs(t *testing.T) {
+	tempDir := t.TempDir()
+	newRun := func() *testRun {
+		run := newTestRun(t, 30, 40, 42, 0, "assert_test_store_delete_key", "./testdata/simple_substreams/substreams-test-v0.1.0.spkg")
+		run.BlockProcessedCallback = func(ctx *execContext) {
+			if ctx.block.Number == 40 {
+				s, storeFound := ctx.stores.Get("test_store_delete_key")
+				require.True(t, storeFound)
+				// key:40, key:1..40:child, batch:40:a, batch:40:b, revive, once
+				require.Equal(t, uint64(45), s.Length())
+			}
+		}
+		return run
+	}
+
+	require.NoError(t, newRun().RunWithTempDir(t, "assert_test_store_delete_key", tempDir))
+
+	states, err := filepath.Glob(filepath.Join(tempDir, "test.store", "tag", "*", "states", "*.kv.zst"))
+	require.NoError(t, err)
+	var removed int
+	for _, state := range states {
+		if filepath.Base(state) != "0000000010-0000000001.kv.zst" {
+			require.NoError(t, os.Remove(state))
+			removed++
+		}
+	}
+	require.Equal(t, 2, removed, "expected the full stores at 20 and 30 to be removed, got states %v", states)
+
+	require.NoError(t, newRun().RunWithTempDir(t, "assert_test_store_delete_key", tempDir))
+}
+
 func TestAllAssertions(t *testing.T) {
 	// Relies on `assert_all_test` having modInit == 1, so
 	run := newTestRun(t, 1, 31, 31, 0, "assert_all_test", "./testdata/simple_substreams/substreams-test-v0.1.0.spkg")

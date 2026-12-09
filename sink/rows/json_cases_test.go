@@ -267,10 +267,10 @@ func TestJSON_AppendRowAppends(t *testing.T) {
 // TestProtoJSON_MatchesProtojson: the row is exactly protojson of the source message, on all message implementations.
 func TestProtoJSON_MatchesProtojson(t *testing.T) {
 	sources := map[string]*relations.TypesTest{
-		"full":  fullTypesTest(),
+		"full":  jsonTypesTest(),
 		"empty": {},
 		"nested": func() *relations.TypesTest {
-			m := fullTypesTest()
+			m := jsonTypesTest()
 			m.Level1 = &relations.NestedLevel1{Name: "n"}
 			m.ListOfLevel1 = []*relations.NestedLevel1{{Name: "a"}, {}}
 			return m
@@ -304,7 +304,7 @@ func TestProtoJSON_MatchesProtojson(t *testing.T) {
 // TestProtoJSON_RoundTrip: the object parses back into the table message with protojson, unchanged.
 func TestProtoJSON_RoundTrip(t *testing.T) {
 	codec := compileProto(t, ProtoJSONOptions{})
-	source := fullTypesTest()
+	source := jsonTypesTest()
 	source.Level1 = &relations.NestedLevel1{Name: "n"}
 
 	got := encodeTable(t, codec, typesOutput(source).ProtoReflect(), "types_tests")
@@ -321,7 +321,7 @@ func TestProtoJSON_RoundTrip(t *testing.T) {
 // TestJSON_RoundTrip: what the typed JSON writes decodes back to the source values.
 func TestJSON_RoundTrip(t *testing.T) {
 	codec := compile(t, JSONOptions{Bytes: bytesenc.EncodingHexWith0x})
-	source := fullTypesTest()
+	source := jsonTypesTest()
 
 	got := encodeTable(t, codec, typesOutput(source).ProtoReflect(), "types_tests")
 	require.Len(t, got, 1)

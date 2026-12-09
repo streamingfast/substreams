@@ -28,18 +28,18 @@ func TestJSON_Golden(t *testing.T) {
 		codec RowEncoder
 		in    *relations.TypesTest
 	}{
-		{"default", compile(t, JSONOptions{}), fullTypesTest()},
+		{"default", compile(t, JSONOptions{}), jsonTypesTest()},
 		{"hex_number_pad_enumnumber_omit", compile(t, JSONOptions{
 			Bytes: bytesenc.EncodingHexWith0x, Int64: Int64ModeNumber, Decimal: DecimalModePadScale, Enum: EnumModeNumber, OmitAbsent: true,
-		}), fullTypesTest()},
-		{"base58_safe", compile(t, JSONOptions{Bytes: bytesenc.EncodingBase58, Int64: Int64ModeSafe}), fullTypesTest()},
+		}), jsonTypesTest()},
+		{"base58_safe", compile(t, JSONOptions{Bytes: bytesenc.EncodingBase58, Int64: Int64ModeSafe}), jsonTypesTest()},
 		{"hex_float_null", compile(t, JSONOptions{Bytes: bytesenc.EncodingHex, Float: FloatModeNull}), func() *relations.TypesTest {
-			m := fullTypesTest()
+			m := jsonTypesTest()
 			m.DoubleField, m.FloatField = math.NaN(), float32(math.Inf(-1))
 			return m
 		}()},
-		{"protojson", compileProto(t, ProtoJSONOptions{}), fullTypesTest()},
-		{"protojson_proto_names", compileProto(t, ProtoJSONOptions{UseProtoNames: true}), fullTypesTest()},
+		{"protojson", compileProto(t, ProtoJSONOptions{}), jsonTypesTest()},
+		{"protojson_proto_names", compileProto(t, ProtoJSONOptions{UseProtoNames: true}), jsonTypesTest()},
 		{"empty", compile(t, JSONOptions{}), &relations.TypesTest{}},
 		{"empty_protojson", compileProto(t, ProtoJSONOptions{}), &relations.TypesTest{}},
 	}
@@ -55,8 +55,8 @@ func TestJSON_Golden(t *testing.T) {
 	}
 }
 
-// fullTypesTest sets every column of the types_tests table that the typed JSON can write (no struct).
-func fullTypesTest() *relations.TypesTest {
+// jsonTypesTest sets every column of the types_tests table that the typed JSON can write (no struct).
+func jsonTypesTest() *relations.TypesTest {
 	return &relations.TypesTest{
 		Id:                    18446744073709551615,
 		DoubleField:           -1.5e300,

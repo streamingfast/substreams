@@ -118,7 +118,7 @@ func BenchmarkJSONEncode(b *testing.B) {
 func scalarTypesTests() []*relations.TypesTest {
 	out := make([]*relations.TypesTest, 1000)
 	for i := range out {
-		m := fullTypesTest()
+		m := jsonTypesTest()
 		m.Id = uint64(i)
 		m.DoubleField, m.RepeatedDoubleField = 1.5, []float64{0.5, 2.5}
 		m.Int64Field = int64(i)

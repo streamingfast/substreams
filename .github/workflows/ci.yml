@@ -21,6 +21,8 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go-version }}
+          # The runner images cache an older 1.27.x (1.27.4 has the wasmtime-go LTO bug), resolve the latest instead.
+          check-latest: true
 
       - name: Check out code
         uses: actions/checkout@v4

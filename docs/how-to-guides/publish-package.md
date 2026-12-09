@@ -11,7 +11,7 @@ In this guide, you'll learn how to publish a Substreams package to the [Substrea
 
 2. If you do not have a token set in your computer, navigate to `https://substreams.dev/me`.
 
-<figure><img src="../../.gitbook/assets/tutorials/publish-package/1_get-token.png" alt="" width="100%"></figure>
+<figure><img src="../.gitbook/assets/tutorials/publish-package/1_get-token.png" alt="" width="100%"></figure>
 
 ## Step 2: Get a Token in the Substreams Registry
 
@@ -19,16 +19,16 @@ In this guide, you'll learn how to publish a Substreams package to the [Substrea
 
 2. Create a new token and copy it in a safe location.
 
-<figure><img src="../../.gitbook/assets/tutorials/publish-package/2_new_token.png" alt="" width="100%"></figure>
+<figure><img src="../.gitbook/assets/tutorials/publish-package/2_new_token.png" alt="" width="100%"></figure>
 
 ## Step 3: Authenticate in the Substreams CLI
 
 1. Back in the Substreams CLI, paste the previously generated token.
 
-<figure><img src="../../.gitbook/assets/tutorials/publish-package/3_paste_token.png" alt="" width="100%"></figure>
+<figure><img src="../.gitbook/assets/tutorials/publish-package/3_paste_token.png" alt="" width="100%"></figure>
 
 2. Lastly, confirm that you want to publish the package.
 
-<figure><img src="../../.gitbook/assets/tutorials/publish-package/4_confirm.png" alt="" width="100%"></figure>
+<figure><img src="../.gitbook/assets/tutorials/publish-package/4_confirm.png" alt="" width="100%"></figure>
 
 That's it! You have successfully published a package in the Substreams registry.

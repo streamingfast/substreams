@@ -2,7 +2,7 @@ When you execute your Substreams for the first time, you are reading the data st
 
 To improve the performance, the data accessed by the Substreams is cached, so that the second or the third time that you run the Substreams, you can read from the cache, thus saving time and money. This behavior is illustrated in the following diagram.
 
-<figure><img src="../../.gitbook/assets/develop/cache-substreams-flow.png" width="100%" /></figure>
+<figure><img src="../../../.gitbook/assets/develop/cache-substreams-flow.png" width="100%" /></figure>
 
 This data caching is done implicitly every time you run a Substreams for the first time, but Substreams also allows you to explicitly create an additional index on top of your data.
 
@@ -16,13 +16,13 @@ With indexing, you could have a pre-cached module with the information of all th
 
 In the following diagram, you can see three blocks with their corresponding data. Consider that you want to retrieve all the events where `log.address == 0xcd2...`. Without an index, you would have to go through the data of every block, but with an index, you can skip the blocks that do not contain the event that you want.
 
-<figure><img src="../../.gitbook/assets/develop/cache-block-1.png" width="100%" /></figure>
+<figure><img src="../../../.gitbook/assets/develop/cache-block-1.png" width="100%" /></figure>
 
 On the other hand, in an index module, the events of every block are pre-cached in a special store, so when you look for events where `log.address == 0xcd2...`, you can simply search in the index store of the block. If the event is contained within the block, then you decode the data. If not, you skip it.
 
 In the following diagram, `Block 1` and `Block 2` contain an event where `log.address == 0xcd2...`, but `Block 3` does not.
 
-<figure><img src="../../.gitbook/assets/develop/cache-block-2.png" width="100%" /></figure>
+<figure><img src="../../../.gitbook/assets/develop/cache-block-2.png" width="100%" /></figure>
 
 ### Create a Custom Index
 
@@ -30,7 +30,7 @@ Anyone can create an index module. All you need to do is create a Substreams wit
 
 A possible flow to use an index module to index all the events in a block:
 
-<figure><img src="../../.gitbook/assets/develop/cache-flow.png" width="100%" /></figure>
+<figure><img src="../../../.gitbook/assets/develop/cache-flow.png" width="100%" /></figure>
 
 1. You create a module, `all_events`, which receives a `Block` object as an input and outputs an `Events` object, with all the events of the block.
 2. You create the actual index module, `index_events`, which receives the `Events` object of the block as an input and outputs a `Keys` object, containing the `address` and `signature` fields of every event you want to track. For every block, this `Keys` object is cached, and then used to verify if a given event is present in the block before decoding the actual data of the block.

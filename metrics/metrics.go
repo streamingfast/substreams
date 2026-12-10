@@ -59,6 +59,7 @@ var Tier1OutputHeadBlockRelativeTime *dmetrics.HeadBlockRelativeTime
 var StoreBackendType *dmetrics.GaugeVec
 var StoreMmapFileSizeBytes *dmetrics.GaugeVec
 var StoreMmapOperationsTotal *dmetrics.CounterVec
+var Tier1QuickLoadPendingWait *dmetrics.HistogramVec
 var Tier1ActiveRequestsHardLimit *dmetrics.Gauge
 var Tier2MaxConcurrentRequests *dmetrics.Gauge
 
@@ -118,6 +119,12 @@ func DeclareTier1Metrics(zlog *zap.Logger) {
 		[]string{"operation", "store_name"},
 		"Total number of mmap operations (get, set, delete, scan)",
 	)
+	Tier1QuickLoadPendingWait = MetricSet.NewHistogramVecCustomBuckets(
+		"substreams_tier1_quickload_pending_wait_seconds",
+		[]string{"outcome"},
+		[]float64{1, 5, 10, 20, 30, 45, 60, 90, 120},
+		"Time a quickload waited for a quicksave still being written, by outcome (loaded, not_written, timeout, stopped)",
+	)
 
 	Tier1WasmExtensionCallCounter = MetricSet.NewCounterVec(
 		"substreams_tier1_wasm_extension_call_counter",
@@ -173,6 +180,14 @@ func RecordFoundationalStoreResolution(ok bool, elapsed time.Duration) {
 	}
 	FoundationalStoreResolution.Inc(result)
 	FoundationalStoreResolutionDuration.ObserveDuration(elapsed, result)
+}
+
+// RecordQuickLoadPendingWait records one wait of a quickload for a quicksave still being written.
+func RecordQuickLoadPendingWait(outcome string, elapsed time.Duration) {
+	if Tier1QuickLoadPendingWait == nil {
+		return
+	}
+	Tier1QuickLoadPendingWait.ObserveDuration(elapsed, outcome)
 }
 
 // RecordWasmExtensionCall records a single external call made by a WASM extension, eth_call being

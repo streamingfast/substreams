@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/streamingfast/bstream"
@@ -14,51 +15,54 @@ import (
 )
 
 func TestFullKV_QuickLoad_PendingQuickSave(t *testing.T) {
-	defer func(interval time.Duration) { quickSavePendingPollInterval = interval }(quickSavePendingPollInterval)
-	quickSavePendingPollInterval = 10 * time.Millisecond
-
 	tests := []struct {
-		name      string
-		writeSave bool
-		expectErr bool
+		name         string
+		save         bool
+		clearPending bool
+		expectWait   time.Duration
 	}{
-		{"waits for the save to land", true, false},
-		{"falls back when the writer gives up", false, true},
+		{"waits for the save to land", true, true, 30 * time.Second},
+		{"falls back when the save fails", false, true, 30 * time.Second},
+		{"gives up on a writer that died", false, false, quickSavePendingMaxAge},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			ctx := context.Background()
-			memStore, err := dstore.NewStore("memory://quicksave", "zst", "zstd", true)
-			require.NoError(t, err)
-			// Hide Clone: a cloned MemoryStore shares its map but not its lock.
-			quickSaveStore := struct{ dstore.Store }{memStore}
+			synctest.Test(t, func(t *testing.T) {
+				ctx := context.Background()
+				memStore, err := dstore.NewStore("memory://quicksave", "", "", true)
+				require.NoError(t, err)
+				// Hide Clone: a cloned MemoryStore shares its map but not its lock.
+				quickSaveStore := struct{ dstore.Store }{memStore}
 
-			saver := newQuickSaveTestKV(quickSaveStore, map[string][]byte{"key": []byte("value")})
-			loader := newQuickSaveTestKV(quickSaveStore, nil)
+				saver := newQuickSaveTestKV(quickSaveStore, map[string][]byte{"key": []byte("value")})
+				loader := newQuickSaveTestKV(quickSaveStore, nil)
 
-			saver.markQuickSavePending(ctx, "hash", time.Now())
-			saveDone := make(chan error, 1)
-			go func() {
-				time.Sleep(50 * time.Millisecond)
-				var err error
-				if tt.writeSave {
-					err = saver.QuickSave(ctx, "hash")
+				saver.markQuickSavePending(ctx, "hash", time.Now())
+				saveDone := make(chan error, 1)
+				go func() {
+					time.Sleep(29500 * time.Millisecond)
+					var err error
+					if tt.save {
+						err = saver.QuickSave(ctx, "hash")
+					}
+					if tt.clearPending {
+						saver.clearQuickSavePending(ctx, "hash")
+					}
+					saveDone <- err
+				}()
+
+				start := time.Now()
+				err = loader.QuickLoad(ctx, bstream.NewBlockRef("hash", 1))
+				require.NoError(t, <-saveDone)
+				require.Equal(t, tt.expectWait, time.Since(start))
+				if !tt.save {
+					require.Error(t, err)
+					return
 				}
-				saver.clearQuickSavePending(ctx, "hash")
-				saveDone <- err
-			}()
-
-			start := time.Now()
-			err = loader.QuickLoad(ctx, bstream.NewBlockRef("hash", 1))
-			require.NoError(t, <-saveDone)
-			require.Less(t, time.Since(start), 5*time.Second)
-			if tt.expectErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, 1, loader.kvImpl.KeyCount())
+				require.NoError(t, err)
+				require.Equal(t, 1, loader.kvImpl.KeyCount())
+			})
 		})
 	}
 }

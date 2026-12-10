@@ -7,13 +7,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/streamingfast/substreams/metrics"
 	"go.uber.org/zap"
 )
 
-// QuickSaveTimeout caps a quicksave write, and so how long a reader waits for a pending one.
-const QuickSaveTimeout = 2 * time.Minute
+const (
+	// QuickSaveTimeout caps a quicksave write, and so how long a reader waits for a pending one.
+	QuickSaveTimeout = 2 * time.Minute
 
-var (
 	quickSavePendingMaxAge       = QuickSaveTimeout + 10*time.Second
 	quickSavePendingPollInterval = time.Second
 )
@@ -90,6 +91,8 @@ func (s *FullKV) waitForPendingQuickSave(ctx, waitCtx context.Context, atBlockHa
 	}
 
 	waitStart := time.Now()
+	outcome := "stopped"
+	defer func() { metrics.RecordQuickLoadPendingWait(outcome, time.Since(waitStart)) }()
 	s.logger.Info("quickload: quicksave is still being written, waiting for it", zap.String("fileName", filename), zap.String("module_hash", s.moduleHash), zap.Time("save_started_at", startedAt))
 
 	ticker := time.NewTicker(quickSavePendingPollInterval)
@@ -109,6 +112,7 @@ func (s *FullKV) waitForPendingQuickSave(ctx, waitCtx context.Context, atBlockHa
 			// The writer may have finished between the two checks, so look again once its marker is gone.
 			if stillPending, err := s.quickSaveStore.FileExists(waitCtx, pendingFilename); err != nil || stillPending {
 				if !time.Now().Before(deadline) {
+					outcome = "timeout"
 					return nil, fmt.Errorf("quicksave still not written after waiting %s: %w", time.Since(waitStart).Round(time.Millisecond), openErr)
 				}
 				continue
@@ -117,8 +121,10 @@ func (s *FullKV) waitForPendingQuickSave(ctx, waitCtx context.Context, atBlockHa
 
 		r, err := s.quickSaveStore.OpenObject(ctx, filename)
 		if err != nil {
+			outcome = "not_written"
 			return nil, fmt.Errorf("pending quicksave not written: %w", err)
 		}
+		outcome = "loaded"
 		s.logger.Info("quickload: waited for pending quicksave", zap.String("fileName", filename), zap.String("module_hash", s.moduleHash), zap.Duration("waited", time.Since(waitStart)))
 		return r, nil
 	}

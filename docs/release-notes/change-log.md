@@ -9,6 +9,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Server
+
+- Fix the `wasmtime` runtime hanging for good on macOS, with jobs stuck in `wasmtime_module_new` at 0% CPU: native unwind info is now disabled, which stops each compiled module from registering its frames with libunwind (`__register_frame`), a path that can deadlock in macOS' pthread rwlock when signals interrupt it. This also removes that registration and deregistration cost on Linux. Only external native profilers and debuggers lose sight of wasm frames.
+
 ## v1.28.0
 
 ### CLI

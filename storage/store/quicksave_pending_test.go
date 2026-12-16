@@ -11,7 +11,6 @@ import (
 	pbssinternal "github.com/streamingfast/substreams/pb/sf/substreams/intern/v2"
 	"github.com/streamingfast/substreams/storage/store/marshaller"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/zap"
 )
 
 func TestFullKV_QuickLoad_PendingQuickSave(t *testing.T) {
@@ -76,7 +75,7 @@ func newQuickSaveTestKV(quickSaveStore dstore.Store, data map[string][]byte) *Fu
 		baseStore: &baseStore{
 			kvImpl:     kvImpl,
 			kvOps:      &pbssinternal.Operations{},
-			logger:     zap.NewNop(),
+			logger:     zlog,
 			marshaller: marshaller.Default(),
 			Config:     &Config{quickSaveStore: quickSaveStore},
 		},

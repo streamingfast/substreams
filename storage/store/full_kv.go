@@ -183,10 +183,25 @@ func (s *FullKV) Delete(ctx context.Context, file *FileInfo) error {
 	return nil
 }
 
-func (s *FullKV) Load(ctx context.Context, file *FileInfo) error {
+// fullKVLoadAttempts bounds the reads of a snapshot before a stream error is reported as
+// ErrInvalidFullKVFile: a dropped connection fails once, a corrupt file fails every time.
+const fullKVLoadAttempts = 2
+
+func (s *FullKV) Load(ctx context.Context, file *FileInfo) (err error) {
 	s.loadedFrom = file.Filename
 	s.logger.Debug("loading full store state from file", zap.String("fileName", file.Filename))
 
+	for attempt := 1; attempt <= fullKVLoadAttempts; attempt++ {
+		err = s.load(ctx, file)
+		if !errors.Is(err, ErrInvalidFullKVFile) {
+			return err
+		}
+		s.logger.Warn("cannot read full store state", zap.String("fileName", file.Filename), zap.Int("attempt", attempt), zap.Error(err))
+	}
+	return err
+}
+
+func (s *FullKV) load(ctx context.Context, file *FileInfo) error {
 	reader, err := loadStoreStream(ctx, s.objStore, file.Filename)
 	if err != nil {
 		if errors.Is(err, dstore.ErrNotFound) {
@@ -261,6 +276,33 @@ func (s *FullKV) Save(endBoundaryBlock uint64) (*FileInfo, *fileWriter, error) {
 	)
 
 	return file, fw, nil
+}
+
+// SaveRetryable is Save, except the returned writer's Write may be called again after a
+// failure (see retryableSave): Save's writer is a one-shot stream straight off the live
+// snapshot, consumed by its first Write attempt — a retry would need a fresh Save, which
+// snapshots whatever the store looks like *then*, not at the endBoundaryBlock the
+// filename promises. retryableSave instead rewinds the same snapshot on every attempt.
+func (s *FullKV) SaveRetryable(endBoundaryBlock uint64) (*FileInfo, *retryableSave, error) {
+	s.logger.Debug("writing full store state (retryable)", zap.Object("store", s))
+
+	file := NewCompleteFileInfo(s.name, s.moduleInitialBlock, endBoundaryBlock)
+
+	snap, err := s.kvImpl.Snapshot()
+	if err != nil {
+		return nil, nil, fmt.Errorf("snapshotting store %q: %w", s.name, err)
+	}
+
+	// Like Save, the size is written with the file (see SetDataSizeDetached). It is read right
+	// after the snapshot and before the caller resumes merging into the store, so it is the size
+	// of what the snapshot serializes even though the upload runs concurrently with later merges.
+	return file, &retryableSave{
+		store:             s.objStore,
+		filename:          file.Filename,
+		marshaller:        s.marshaller,
+		snap:              snap,
+		metadataKeyValues: []string{"datasize", strconv.FormatUint(s.SizeBytes(), 10)},
+	}, nil
 }
 
 func (s *FullKV) Filename() string {

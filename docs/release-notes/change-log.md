@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - Quickload now waits up to 2 minutes for a quicksave still being written, instead of rebuilding every store when a client reconnects too early (#1096). Waits are reported in `substreams_tier1_quickload_pending_wait_seconds`.
 
+- Fix the `wasmtime` runtime hanging for good on macOS, with jobs stuck in `wasmtime_module_new` at 0% CPU: native unwind info is now disabled, which stops each compiled module from registering its frames with libunwind (`__register_frame`), a path that can deadlock in macOS' pthread rwlock when signals interrupt it. This also removes that registration and deregistration cost on Linux. Only external native profilers and debuggers lose sight of wasm frames.
+
 ## v1.28.0
 
 ### CLI
@@ -167,6 +169,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   the same (empty) output files as before.
 
 - Bumped `dauth`: with continuous authentication, each continuous `Authenticate` response now refreshes the stream's trusted headers, and metering reads them on every event (#980). A stream whose first authentication returned no identity is metered with it from the next continuous call on.
+
+- Change the tier1 local squasher to upload a segment's full store in the background instead of blocking the next
+  segment's merge on it. Uploads are bounded (a few at a time) and a segment only counts as squashed once its own
+  upload succeeds; an upload failure after retries still fails the request like before.
+
 - Add `Tier1Config.AllowPrunedChain`, forwarded to tier2. It lets
   requests keep running Substreams whose modules (mappers and stores) start before the chain's first streamable block,
   after that block was raised (the chain was pruned). Those modules run from the first streamable block on,

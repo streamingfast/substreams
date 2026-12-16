@@ -1,0 +1,64 @@
+{
+  "id": "18446744073709551615",
+  "doubleField": -1.5e+300,
+  "floatField": 0.1,
+  "int32Field": -5,
+  "int64Field": "-9007199254740993",
+  "uint32Field": 4294967295,
+  "uint64Field": "9007199254740991",
+  "sint32Field": -2147483648,
+  "sint64Field": "9007199254740992",
+  "fixed32Field": 7,
+  "fixed64Field": "8",
+  "sfixed32Field": -9,
+  "sfixed64Field": "-10",
+  "boolField": true,
+  "stringField": "héllo \"q\" <a&b>\n ",
+  "bytesField": "3q2+7wA=",
+  "optionalStringSet": "set",
+  "optionalInt32FieldSet": 0,
+  "timestampField": "2023-11-14T22:13:20.123Z",
+  "repeatedInt32Field": [
+    1,
+    -2
+  ],
+  "repeatedInt64Field": [
+    "1",
+    "1152921504606846976"
+  ],
+  "repeatedUint32Field": [],
+  "repeatedUint64Field": [
+    "0",
+    "9223372036854775808"
+  ],
+  "repeatedSint32Field": [],
+  "repeatedSint64Field": [],
+  "repeatedFixed32Field": [],
+  "repeatedFixed64Field": [],
+  "repeatedSfixed32Field": [],
+  "repeatedSfixed64Field": [],
+  "repeatedDoubleField": [
+    0.5,
+    "Infinity"
+  ],
+  "repeatedFloatField": [
+    0.1,
+    3
+  ],
+  "repeatedBoolField": [
+    true,
+    false
+  ],
+  "repeatedStringField": [
+    "a",
+    ""
+  ],
+  "str2Int128": "-000123",
+  "str2Uint128": "",
+  "str2Int256": "-0",
+  "str2Uint256": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+  "str2Decimal128": "-0012.3400",
+  "str2Decimal256": "0.5000",
+  "optionalStr2Uint256": "007",
+  "listOfLevel1": []
+}

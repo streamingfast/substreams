@@ -224,103 +224,93 @@ func extractAllSourceFiles(docsRoot string) (map[string]bool, error) {
 	return sourceFiles, nil
 }
 
-// Matches: [text](path) and [text](path "title")
-var linkRegex = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
+// Matches: [text](path), [text](path "title") and images ![](path), alt text
+// being optional since GitBook often leaves it empty.
+var linkRegex = regexp.MustCompile(`\[([^\]]*)\]\(([^)]+)\)`)
+
+// Matches: <img src="path" ...>, the form GitBook emits for images wrapped in
+// a <figure> block, which the Markdown link syntax above never sees.
+var htmlImageRegex = regexp.MustCompile(`<img\s[^>]*?\bsrc\s*=\s*["']([^"']+)["']`)
 
 func extractMarkdownLinks(sourceFile string, content string) (out []MarkdownLink) {
 	lineNum := 0
 	for line := range strings.SplitSeq(content, "\n") {
 		lineNum++
-		matches := linkRegex.FindAllStringSubmatch(line, -1)
 
-		for _, match := range matches {
+		for _, match := range linkRegex.FindAllStringSubmatch(line, -1) {
 			zlog.Debug("found link", zap.String("source_file", sourceFile), zap.String("line", line), zap.Any("match", match))
-			if len(match) < 3 {
-				continue
+			if link, ok := newMarkdownLink(sourceFile, lineNum, match[1], markdownLinkPath(match[2])); ok {
+				out = append(out, link)
 			}
+		}
 
-			linkText := match[1]
-			linkPath := match[2]
-			linkTitle := ""
-			if len(match) >= 4 {
-				linkTitle = match[3]
+		for _, match := range htmlImageRegex.FindAllStringSubmatch(line, -1) {
+			zlog.Debug("found html image", zap.String("source_file", sourceFile), zap.String("line", line), zap.Any("match", match))
+			if link, ok := newMarkdownLink(sourceFile, lineNum, "<img>", match[1]); ok {
+				out = append(out, link)
 			}
-
-			// Remove any title/tooltip after the path (e.g., "path "tooltip")
-			if spaceIdx := strings.Index(linkPath, " "); spaceIdx != -1 {
-				linkPath = linkPath[:spaceIdx]
-			}
-
-			// Skip empty links
-			if linkPath == "" {
-				continue
-			}
-
-			// Skip URL-like links (absolute URLs and protocols)
-			if strings.HasPrefix(linkPath, "http://") ||
-				strings.HasPrefix(linkPath, "https://") ||
-				strings.HasPrefix(linkPath, "ftp://") ||
-				strings.HasPrefix(linkPath, "//") ||
-				strings.HasPrefix(linkPath, "mailto:") {
-				parsedURL, err := url.Parse(linkPath)
-				if err != nil {
-					zlog.Warn("unable to parse url link", zap.String("link", linkPath), zap.Error(err))
-					continue
-				}
-
-				out = append(out, MarkdownLink{
-					LinkText:  linkText,
-					LinkPath:  linkPath,
-					LinkTitle: linkTitle,
-
-					TargetHTTPPath: parsedURL,
-
-					LineNumber: lineNum + 1,
-					SourceFile: sourceFile,
-				})
-				continue
-			}
-
-			// Skip anchor-only links
-			if strings.HasPrefix(linkPath, "#") {
-				out = append(out, MarkdownLink{
-					LinkText:  linkText,
-					LinkPath:  linkPath,
-					LinkTitle: linkTitle,
-
-					TargetFilePath: &sourceFile,
-
-					LineNumber: lineNum + 1,
-					SourceFile: sourceFile,
-				})
-				continue
-			}
-
-			// Remove anchor/fragment for file existence check
-			pathWithoutAnchor := linkPath
-			if hashIdx := strings.Index(linkPath, "#"); hashIdx != -1 {
-				pathWithoutAnchor = linkPath[:hashIdx]
-			}
-
-			// Resolve relative path
-			sourceDir := filepath.Dir(sourceFile)
-			targetPath := filepath.Join(sourceDir, pathWithoutAnchor)
-			targetPath = filepath.Clean(targetPath)
-
-			out = append(out, MarkdownLink{
-				LinkText:  linkText,
-				LinkPath:  linkPath,
-				LinkTitle: linkTitle,
-
-				TargetFilePath: &targetPath,
-
-				SourceFile: sourceFile,
-				LineNumber: lineNum + 1,
-			})
 		}
 	}
 
 	return
+}
+
+// markdownLinkPath extracts the destination out of the raw content found
+// between the parentheses of a Markdown link, dropping the optional title and
+// unwrapping the <path> form GitBook uses for destinations.
+func markdownLinkPath(raw string) string {
+	if rest, found := strings.CutPrefix(raw, "<"); found {
+		if path, _, found := strings.Cut(rest, ">"); found {
+			return path
+		}
+	}
+
+	// Remove any title/tooltip after the path (e.g., `path "tooltip"`)
+	path, _, _ := strings.Cut(raw, " ")
+	return path
+}
+
+func newMarkdownLink(sourceFile string, lineNum int, linkText, linkPath string) (MarkdownLink, bool) {
+	if linkPath == "" {
+		return MarkdownLink{}, false
+	}
+
+	link := MarkdownLink{
+		LinkText:   linkText,
+		LinkPath:   linkPath,
+		SourceFile: sourceFile,
+		LineNumber: lineNum,
+	}
+
+	// URL-like links (absolute URLs and protocols)
+	if strings.HasPrefix(linkPath, "http://") ||
+		strings.HasPrefix(linkPath, "https://") ||
+		strings.HasPrefix(linkPath, "ftp://") ||
+		strings.HasPrefix(linkPath, "//") ||
+		strings.HasPrefix(linkPath, "mailto:") ||
+		strings.HasPrefix(linkPath, "data:") {
+		parsedURL, err := url.Parse(linkPath)
+		if err != nil {
+			zlog.Warn("unable to parse url link", zap.String("link", linkPath), zap.Error(err))
+			return MarkdownLink{}, false
+		}
+
+		link.TargetHTTPPath = parsedURL
+		return link, true
+	}
+
+	// Anchor-only links point back to the source file itself
+	if strings.HasPrefix(linkPath, "#") {
+		link.TargetFilePath = &sourceFile
+		return link, true
+	}
+
+	// Remove anchor/fragment for file existence check, then resolve relative path
+	pathWithoutAnchor, _, _ := strings.Cut(linkPath, "#")
+	targetPath := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), pathWithoutAnchor))
+	link.TargetFilePath = &targetPath
+
+	return link, true
 }
 
 func validateMarkdownLinks(sourceFile string, content string) (broken []MarkdownLink) {
@@ -404,8 +394,6 @@ type MarkdownLink struct {
 	// LinkPath is the actually extracted <path> part of the Markdown link,
 	// potentially including anchors/fragments.
 	LinkPath string
-	// LinkTitle is the optional title/tooltip part of the Markdown link.
-	LinkTitle string
 
 	// TargetFilePath is the resolved file path the link points to, if path
 	// was determined to be a file path, it is resolved against the source file.

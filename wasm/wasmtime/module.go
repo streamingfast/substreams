@@ -28,6 +28,18 @@ func newModule(ctx context.Context, wasmCode []byte, wasmCodeType string, regist
 	// disabled because 50% performance hit in some cases
 	// cfg.SetConsumeFuel(true)
 
+	// Native unwind info is DWARF call-frame data (.eh_frame) that wasmtime registers with the OS
+	// unwinder (libunwind's __register_frame) so that external stack walkers (native profilers,
+	// debuggers, C++/Rust exception unwinding) can walk through JIT-compiled wasm frames. Wasmtime
+	// itself does not need it: wasm traps and backtraces use its own frame-pointer walk.
+	//
+	// Registering (and deregistering when the module is dropped) goes through a process-wide lock
+	// in the unwinder. On macOS that is a pthread rwlock that can deadlock for good when signals
+	// (Go's SIGURG preemption, SIGPROF) interrupt a thread waiting on it, hanging every job that
+	// compiles a module. On Linux it is churn we do not need. The only thing lost is external
+	// tools seeing through wasm frames.
+	cfg.SetNativeUnwindInfo(false)
+
 	engine := wasmtime.NewEngineWithConfig(cfg)
 
 	wasmCodeTypeID, runtimeExtensions, err := wasm.ParseWASMCodeType(wasmCodeType)

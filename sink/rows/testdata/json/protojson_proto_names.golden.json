@@ -1,0 +1,64 @@
+{
+  "id": "18446744073709551615",
+  "double_field": -1.5e+300,
+  "float_field": 0.1,
+  "int32_field": -5,
+  "int64_field": "-9007199254740993",
+  "uint32_field": 4294967295,
+  "uint64_field": "9007199254740991",
+  "sint32_field": -2147483648,
+  "sint64_field": "9007199254740992",
+  "fixed32_field": 7,
+  "fixed64_field": "8",
+  "sfixed32_field": -9,
+  "sfixed64_field": "-10",
+  "bool_field": true,
+  "string_field": "héllo \"q\" <a&b>\n ",
+  "bytes_field": "3q2+7wA=",
+  "optional_string_set": "set",
+  "optional_int32_field_set": 0,
+  "timestamp_field": "2023-11-14T22:13:20.123Z",
+  "repeated_int32_field": [
+    1,
+    -2
+  ],
+  "repeated_int64_field": [
+    "1",
+    "1152921504606846976"
+  ],
+  "repeated_uint32_field": [],
+  "repeated_uint64_field": [
+    "0",
+    "9223372036854775808"
+  ],
+  "repeated_sint32_field": [],
+  "repeated_sint64_field": [],
+  "repeated_fixed32_field": [],
+  "repeated_fixed64_field": [],
+  "repeated_sfixed32_field": [],
+  "repeated_sfixed64_field": [],
+  "repeated_double_field": [
+    0.5,
+    "Infinity"
+  ],
+  "repeated_float_field": [
+    0.1,
+    3
+  ],
+  "repeated_bool_field": [
+    true,
+    false
+  ],
+  "repeated_string_field": [
+    "a",
+    ""
+  ],
+  "str_2_int128": "-000123",
+  "str_2_uint128": "",
+  "str_2_int256": "-0",
+  "str_2_uint256": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+  "str_2_decimal128": "-0012.3400",
+  "str_2_decimal256": "0.5000",
+  "optional_str_2_uint256": "007",
+  "list_of_level1": []
+}

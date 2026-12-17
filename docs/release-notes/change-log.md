@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Server
 
+- Quickload now waits up to 2 minutes for a quicksave still being written, instead of rebuilding every store when a client reconnects too early (#1096). Waits are reported in `substreams_tier1_quickload_pending_wait_seconds`.
+
 - Fix the `wasmtime` runtime hanging for good on macOS, with jobs stuck in `wasmtime_module_new` at 0% CPU: native unwind info is now disabled, which stops each compiled module from registering its frames with libunwind (`__register_frame`), a path that can deadlock in macOS' pthread rwlock when signals interrupt it. This also removes that registration and deregistration cost on Linux. Only external native profilers and debuggers lose sight of wasm frames.
 
 ## v1.28.0

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/abourget/llerrgroup"
 	"github.com/streamingfast/bstream"
@@ -38,21 +39,50 @@ func (m Map) Names() []string {
 // peak extra memory is roughly this many single-entry buffers.
 const quickSaveParallelism = 8
 
+// QuickSave marks every store's quicksave as pending before any starts, so that a client
+// reconnecting meanwhile waits for it in QuickLoadOpen instead of rebuilding the stores.
 func (m *Map) QuickSave(ctx context.Context, atBlockHash string) error {
-	eg := llerrgroup.New(quickSaveParallelism)
+	var writables []QuickSave
 	for _, s := range m.All() {
-		writable, ok := s.(QuickSave)
-		if !ok {
-			continue
+		if writable, ok := s.(QuickSave); ok {
+			writables = append(writables, writable)
 		}
+	}
+
+	startedAt := time.Now()
+	markers := llerrgroup.New(quickSaveParallelism)
+	for _, writable := range writables {
+		if kv, ok := writable.(*FullKV); ok {
+			markers.Go(func() error {
+				kv.markQuickSavePending(ctx, atBlockHash, startedAt)
+				return nil
+			})
+		}
+	}
+	_ = markers.Wait()
+
+	started := make([]bool, len(writables))
+	eg := llerrgroup.New(quickSaveParallelism)
+	for i, writable := range writables {
 		if eg.Stop() {
 			break
 		}
+		started[i] = true
 		eg.Go(func() error {
+			if kv, ok := writable.(*FullKV); ok {
+				defer kv.clearQuickSavePending(ctx, atBlockHash)
+			}
 			return writable.QuickSave(ctx, atBlockHash)
 		})
 	}
-	return eg.Wait()
+	err := eg.Wait()
+
+	for i, writable := range writables {
+		if kv, ok := writable.(*FullKV); ok && !started[i] {
+			kv.clearQuickSavePending(ctx, atBlockHash)
+		}
+	}
+	return err
 }
 
 func (m *Map) QuickLoad(ctx context.Context, atBlock bstream.BlockRef) error {
@@ -66,7 +96,11 @@ func (m *Map) QuickLoad(ctx context.Context, atBlock bstream.BlockRef) error {
 // and are readable) without streaming them. If any open fails, every reader opened
 // so far is released before returning, so a failed open leaves no dangling handles.
 // On success the caller must eventually call QuickLoadFinish (or QuickLoadClose).
+// Once a store fails, the others stop waiting for a pending quicksave.
 func (m *Map) QuickLoadOpen(ctx context.Context, atBlock bstream.BlockRef) error {
+	waitCtx, stopWaiting := context.WithCancel(ctx)
+	defer stopWaiting()
+
 	eg := llerrgroup.New(quickSaveParallelism)
 	for _, s := range m.All() {
 		loadable, ok := s.(QuickLoad)
@@ -77,7 +111,16 @@ func (m *Map) QuickLoadOpen(ctx context.Context, atBlock bstream.BlockRef) error
 			break
 		}
 		eg.Go(func() error {
-			return loadable.QuickLoadOpen(ctx, atBlock)
+			var err error
+			if kv, ok := loadable.(*FullKV); ok {
+				err = kv.quickLoadOpen(ctx, waitCtx, atBlock)
+			} else {
+				err = loadable.QuickLoadOpen(ctx, atBlock)
+			}
+			if err != nil {
+				stopWaiting()
+			}
+			return err
 		})
 	}
 	if err := eg.Wait(); err != nil {

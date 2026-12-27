@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## Unreleased
 
+### CLI
+
+- Fix `substreams sink protojson <manifest>` failing with `accepts between 2 and 3 arg(s), received 1`: the module can now be left out, as the help says. A third argument, which was ignored, is now an error.
+
 ### Server
 
 - Quickload now waits up to 2 minutes for a quicksave still being written, instead of rebuilding every store when a client reconnects too early (#1096). Waits are reported in `substreams_tier1_quickload_pending_wait_seconds`.

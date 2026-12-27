@@ -25,7 +25,7 @@ var sinkProtoJSONCmd = &cobra.Command{
 Downloads Substreams data to JSONL files (one entry per line) using 'ProtoJSON' encoding (https://protobuf.dev/programming-guides/json/)",
 `,
 	RunE: JSONRunE,
-	Args: cobra.RangeArgs(2, 3),
+	Args: cobra.RangeArgs(1, 2),
 
 	Example: `
 	# Extract USDT events to ProtoJSONL of a 200 blocks range, in 100-blocks-chunks

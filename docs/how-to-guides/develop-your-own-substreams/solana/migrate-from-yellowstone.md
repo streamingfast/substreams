@@ -75,7 +75,7 @@ You will enter the Substreams GUI view, which will allow you to start the stream
 ```bash
 node index.js https://mainnet.sol.streamingfast.io:443 https://spkg.io/streamingfast/solana_common-v0.3.3.spkg blocks_without_votes 320876956
 ```
-- `https://mainnet.sol.streamingfast.io:443 https://spkg.io/streamingfast/`: StreamingFast endpoint for Solana mainnet.
+- `https://mainnet.sol.streamingfast.io:443`: StreamingFast endpoint for Solana mainnet.
 - `https://spkg.io/streamingfast/solana_common-v0.3.3.spkg`: URL of the `solana-common` package in the Substreams Registry.
 - `blocks_without_votes`: name of the module you want to execute. This will retrieve Blocks without voting transactions.
 - `320876956`: start block of the application.
@@ -103,7 +103,7 @@ In this example, you filter transactions that contain data from the `6EF8rrecthR
 ```bash
 node index.js https://mainnet.sol.streamingfast.io:443 https://spkg.io/streamingfast/solana_common-v0.3.3.spkg blocks_without_votes 320876956
 ```
-- `https://mainnet.sol.streamingfast.io:443 https://spkg.io/streamingfast/`: StreamingFast endpoint for Solana mainnet.
+- `https://mainnet.sol.streamingfast.io:443`: StreamingFast endpoint for Solana mainnet.
 - `https://spkg.io/streamingfast/solana_common-v0.3.3.spkg`: URL of the `solana-common` package in the Substreams Registry.
 - `blocks_without_votes`: name of the module you want to execute. This will retrieve Blocks without voting transactions.
 - `320876956`: start block of the application.

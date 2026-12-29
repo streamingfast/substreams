@@ -231,12 +231,11 @@ rustup target add wasm32-unknown-unknown
 
 2. **Update to latest version:**
    ```bash
-   # Using curl
-   curl -sSf https://substreams.streamingfast.io/install | bash
-   
-   # Or using Homebrew
+   # Using Homebrew
    brew install streamingfast/tap/substreams
    ```
+
+   For other platforms, see [Installing the CLI](../../../cli/installing-the-cli.md).
 
 ### Node.js/NPM Issues
 

@@ -131,7 +131,7 @@ and sometimes a full block like this one:
 
 1. To see how it performs with a clock, you can use, as always, the -o clock with something like this:
 
-`substreams run -e https://base-mainnet.streamingfast.io https://github.com/graphprotocol/graph-node/raw/refs/heads/master/substreams/substreams-head-tracker/substreams-head-tracker-v1.0.0.spkg -s -1 -o clock --partial-blocks`
+`substreams run -e https://base-mainnet.streamingfast.io https://github.com/graphprotocol/graph-node/raw/f63d07dd6025f3a4f61653a22f712c8193c51ce9/substreams/substreams-head-tracker/substreams-head-tracker-v1.0.0.spkg -s -1 -o clock --partial-blocks`
 
 This will print lines like this:
 ```

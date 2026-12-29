@@ -123,7 +123,7 @@ Protocol buffers define fields' type by using standard primitive data types, suc
 
 Any primitive data types in a message generate the corresponding Rust type,[`String`](https://doc.rust-lang.org/std/string/struct.String.html) for `string`, `u64` for `uint64,` and assign the default value of the corresponding Rust type if the field is not present in a message, an empty string for [`String`](https://doc.rust-lang.org/std/string/struct.String.html), 0 for integer types, `false` for `bool`.
 
-A field referencing another `message` generates a [`MessageField<T>`](https://docs.rs/buffa/latest/buffa/struct.MessageField.html), which dereferences to a default instance of `T` when the field is absent. Read through it directly:
+A field referencing another `message` generates a [`MessageField<T>`](https://docs.rs/buffa/latest/buffa/message_field/struct.MessageField.html), which dereferences to a default instance of `T` when the field is absent. Read through it directly:
 
 ```rust
 let city = person.location.city; // "" when location is absent
